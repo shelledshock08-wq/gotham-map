@@ -7,6 +7,7 @@ import { Body, bodyFrame } from './body.js';
 import { fitSimilarity } from './geom.js';
 import { RIGID } from './canonical.js';
 import { Capture } from './capture.js';
+import { Voice } from './voice.js';
 
 const params = new URLSearchParams(location.search);
 const OPT = {
@@ -95,6 +96,7 @@ function hairAt(x, y, W, H, mirror) {
 }
 
 const body = new Body();
+const voice = new Voice();
 // tiny scratch copy of the raw frame, to sample your real clothing colour for the drawn figure
 let figSampC = null, figSampX = null;
 function figSample(src, x, y, W, H, mirror) {
@@ -614,9 +616,18 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'x') {
     state.spellOn = !state.spellOn;
     toast(state.spellOn ? 'Casting a spell' : 'Spell off', 900);
+  } else if (k === 'v') {
+    voice.toggle()
+      .then((on) => toast(on ? 'Voice: sultry female — use headphones 🎧' : 'Voice off', 1800))
+      .catch(() => toast('Could not start voice (microphone blocked)', 1800));
   }
 });
-if (!TOUCH) ui.hint.textContent = 'Space photo · R record · ← → background · X spell · H hide UI · F fullscreen';
+if (!TOUCH) ui.hint.textContent = 'Space photo · R record · ← → background · X spell · V voice · H hide UI · F fullscreen';
+// ?voice starts the voice changer on the first tap (phones have no keyboard; audio needs a gesture)
+if (new URLSearchParams(location.search).has('voice')) {
+  const kick = () => { voice.start().then(() => toast('Voice: sultry female — use headphones 🎧', 1800)).catch(() => {}); };
+  document.addEventListener('pointerdown', kick, { once: true });
+}
 
 if ('serviceWorker' in navigator && !params.has('nosw') && !OPT.local && !OPT.src && location.protocol === 'https:') {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
