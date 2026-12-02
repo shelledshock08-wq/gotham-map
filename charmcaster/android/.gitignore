@@ -1,0 +1,7 @@
+.gradle/
+build/
+app/build/
+local.properties
+# staged at build time by CI
+app/src/main/assets/
+app/src/main/res/drawable/ic_launcher.png
