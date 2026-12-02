@@ -400,6 +400,50 @@ export class Charm {
     this.strands.left.draw(ctx, F);
     this.drawBangs(ctx, F);
     if (this.spell > 0.02) this.drawSpellFx(ctx, F);
+    this.drawTouch(ctx, F);
+  }
+
+  // A magical shimmer + sparkles wherever a hand touches the face/hair or the body.
+  drawTouch(ctx, F) {
+    if (!F.body) return;
+    const B = F.body, X = F.X, Y = F.Y;
+    const fcx = X[1], fcy = Y[1];
+    const faceW = Math.max(Math.hypot(X[234] - X[454], Y[234] - Y[454]), 20);
+    const tcx = (B.sm[0] + B.hm[0]) / 2, tcy = (B.sm[1] + B.hm[1]) / 2;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const wi of [15, 16]) {
+      if (B.V[wi] < 0.3) continue;
+      const hx = B.X[wi], hy = B.Y[wi];
+      const nHead = 1 - smoothstep(faceW * 0.9, faceW * 2.1, Math.hypot(hx - fcx, hy - fcy));
+      const nBody = 1 - smoothstep(B.scale * 0.8, B.scale * 1.9, Math.hypot(hx - tcx, hy - tcy));
+      const near = Math.max(nHead, nBody);
+      if (near < 0.06) continue;
+      const r = faceW * 0.6 * near;
+      const g = ctx.createRadialGradient(hx, hy, 0, hx, hy, r);
+      g.addColorStop(0, `rgba(255, 150, 245, ${0.5 * near})`);
+      g.addColorStop(1, 'rgba(180, 70, 230, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(hx - r, hy - r, r * 2, r * 2);
+      const t = F.time || 0;
+      for (let i = 0; i < 6; i++) {
+        const ang = t * 2.2 + i * 1.05;
+        const rr = r * (0.3 + 0.6 * ((i * 0.17 + t * 0.6) % 1));
+        this._sparkle(ctx, hx + Math.cos(ang) * rr, hy + Math.sin(ang) * rr, faceW * 0.09 * near, 0.75 * near);
+      }
+    }
+    ctx.restore();
+  }
+
+  _sparkle(ctx, x, y, s, alpha) {
+    ctx.fillStyle = `rgba(255, 225, 255, ${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(x, y - s * 2);
+    ctx.quadraticCurveTo(x, y, x + s * 2, y);
+    ctx.quadraticCurveTo(x, y, x, y + s * 2);
+    ctx.quadraticCurveTo(x, y, x - s * 2, y);
+    ctx.quadraticCurveTo(x, y, x, y - s * 2);
+    ctx.fill();
   }
 
   // Emotional micro-layer driven by your blendshapes: blush when you smile, a furrow
