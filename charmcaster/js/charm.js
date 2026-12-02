@@ -386,7 +386,7 @@ export class Charm {
     if (earBack[1]) this.drawEar(ctx, F, 1);
     this.drawCap(ctx, F);
     this.strands.right.draw(ctx, F);
-    this.drawCollar(ctx, F);
+    // collar removed per request (bare neck)
     if (!earBack[0]) this.drawEar(ctx, F, -1);
     if (!earBack[1]) this.drawEar(ctx, F, 1);
 

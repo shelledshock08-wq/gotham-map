@@ -10,6 +10,8 @@ import { Capture } from './capture.js';
 import { Voice } from './voice.js';
 
 const params = new URLSearchParams(location.search);
+// feminine body-reshape strength (waist in, hips out, shoulders in); ?warp=0 disables, 1 = default
+const warpStrength = (() => { const w = parseFloat(params.get('warp')); return isNaN(w) ? 1.3 : w; })();
 const OPT = {
   local: params.has('local'),
   cpu: params.has('cpu'),
@@ -419,6 +421,10 @@ function frame(now) {
     maskTexel: tracker.mask ? [tracker.mask.roi.w / tracker.mask.w, tracker.mask.roi.h / tracker.mask.h] : [0, 0],
     mode: lensOn ? state.mode : 3, time: now / 1000, ink: Math.max(1.5, H / 400),
     panels: panels.slice(-2), body: body.uniforms(B), hideUpper: (OPT.figure || state.figureOn) && !!B,
+    warp: B ? warpStrength : 0,
+    shoulder: B ? [B.sm[0] / W, B.sm[1] / H] : null,
+    hip: B ? [B.hm[0] / W, B.hm[1] / H] : null,
+    bodyHalfW: B ? Math.max(B.shoulderW, Math.hypot(B.X[23] - B.X[24], B.Y[23] - B.Y[24]) || 0) * 0.8 / W : 0.3,
   });
   outCtx.drawImage(glCanvas, 0, 0);
 

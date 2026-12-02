@@ -50,6 +50,10 @@ uniform vec4 uPanelA[2];  // per person: panel top xy, bottom xy (px)
 uniform vec4 uPanelB[2];  // half width at top, at bottom, on
 uniform vec4 uMaskRoi;    // where the mask sits in the (unmirrored) frame, normalized
 uniform vec2 uMaskTexel;  // one mask texel in frame-normalized units (edge-aware refine)
+uniform float uWarp;      // feminine body-reshape strength (0 = off)
+uniform vec2 uShoulder;   // shoulder-mid in output uv
+uniform vec2 uHip;        // hip-mid in output uv
+uniform float uBodyHalfW; // body half-width in uv, for the reshape falloff
 uniform vec4 uArm[6];     // limb segments in px: upper arm, forearm, hand (left then right)
 uniform vec3 uArmR;
 uniform vec4 uLeg[6];     // thigh, shin, foot (left then right)
@@ -189,15 +193,37 @@ vec3 glass(vec2 uv, float L) {
   return mix(vec3(0.30, 0.10, 0.36), col, smoothstep(0.03, 0.08, edge));
 }
 
+// Feminine reshape: scale the image horizontally around the shoulder->hip axis so the waist
+// cinches, the hips widen and the shoulders narrow, following a vertical profile and fading
+// out beyond the body so the background is left alone.
+vec2 warpBody(vec2 uv) {
+  if (uWarp < 0.01) return uv;
+  vec2 A = uShoulder, B = uHip;
+  vec2 ax = B - A;
+  float len = max(length(ax), 1e-3);
+  vec2 dir = ax / len;
+  vec2 q = uv - A;
+  float along = dot(q, dir);
+  float t = along / len;                 // 0 shoulders, 1 hips
+  vec2 lateral = q - dir * along;
+  float d0 = (t - 0.0) / 0.20, dW = (t - 0.5) / 0.20, dH = (t - 0.95) / 0.24;
+  float k = 1.0 + (-0.13 * exp(-d0 * d0) - 0.22 * exp(-dW * dW) + 0.22 * exp(-dH * dH)) * uWarp;
+  float fall = 1.0 - smoothstep(uBodyHalfW, uBodyHalfW * 1.9, length(lateral));
+  k = mix(1.0, k, fall);
+  return A + dir * along + lateral / max(k, 0.3);
+}
+
 void main() {
   vec2 uv = vUv;
-  float mx = mix(uv.x, 1.0 - uv.x, uMirror);
-  vec2 suv = vec2(mx, uv.y);
-  vec2 muv = vec2(mx, 1.0 - uv.y);
   if (uMode == 3) {
-    o = vec4(texture(uSrc, muv).rgb, 1.0);
+    float mx0 = mix(uv.x, 1.0 - uv.x, uMirror);
+    o = vec4(texture(uSrc, vec2(mx0, 1.0 - uv.y)).rgb, 1.0);
     return;
   }
+  vec2 wuv = warpBody(uv);
+  float mx = mix(wuv.x, 1.0 - wuv.x, uMirror);
+  vec2 suv = vec2(mx, wuv.y);
+  vec2 muv = vec2(mx, 1.0 - wuv.y);
 
   vec3 s = textureLod(uS, suv, 0.0).rgb;
   // gentle gray-world white balance: neutralise coloured room light (magenta LEDs etc.) so the
@@ -258,11 +284,11 @@ void main() {
   vec4 mR = maskAt(muv + mo), mL = maskAt(muv - mo), mU = maskAt(muv + no), mD = maskAt(muv - no);
   vec4 gxm = (mR - mL) / 3.0;
   vec4 gym = (mU - mD) / 3.0;
-  float line = iso(person, gxm.a, gym.a, hw2 * 1.25);
+  float line = iso(person, gxm.a, gym.a, hw2 * 1.45);
   line = max(line, iso(hair, gxm.r, gym.r, hw2 * 0.8));
   line = max(line, iso(cloth, gxm.b, gym.b, hw2 * 0.8));
 
-  float edgeInk = smoothstep(0.40, 0.66, edge) * mix(0.1, 0.95, person) * (1.0 - 0.9 * hair) * (1.0 - 0.5 * cloth);
+  float edgeInk = smoothstep(0.26, 0.55, edge) * mix(0.08, 1.0, person) * (1.0 - 0.85 * hair) * (1.0 - 0.35 * cloth);
   if (uMode == 2) edgeInk *= person + (1.0 - uMaskOn);
   float ink = max(line, edgeInk);
   o = vec4(mix(col, INK, ink), 1.0);
@@ -440,6 +466,10 @@ export class ToonRenderer {
     const roi = opts.maskRoi || { x: 0, y: 0, w: 1, h: 1 };
     gl.uniform4f(u.uMaskRoi, roi.x, roi.y, roi.w, roi.h);
     gl.uniform2f(u.uMaskTexel, (opts.maskTexel && opts.maskTexel[0]) || 0, (opts.maskTexel && opts.maskTexel[1]) || 0);
+    gl.uniform1f(u.uWarp, opts.warp || 0);
+    gl.uniform2f(u.uShoulder, opts.shoulder ? opts.shoulder[0] : 0.5, opts.shoulder ? opts.shoulder[1] : 0.0);
+    gl.uniform2f(u.uHip, opts.hip ? opts.hip[0] : 0.5, opts.hip ? opts.hip[1] : 1.0);
+    gl.uniform1f(u.uBodyHalfW, opts.bodyHalfW || 0.3);
     const b = opts.body;
     gl.uniform1f(u.uBody, b ? 1 : 0);
     gl.uniform1f(u.uHideUpper, opts.hideUpper ? 1 : 0);
