@@ -1031,6 +1031,30 @@ export class Charm {
         });
       }
     }
+    // magic also streams from the hands (pose wrists), following their movement
+    if (F.body && a > 0.2) {
+      const Bd = F.body;
+      for (const wi of [15, 16]) {
+        if (Bd.V[wi] < 0.3) continue;
+        const hx = Bd.X[wi], hy = Bd.Y[wi];
+        const r = F.s * 1.3 * a;
+        const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, r);
+        hg.addColorStop(0, `rgba(255, 120, 240, ${0.65 * a})`);
+        hg.addColorStop(0.4, `rgba(200, 80, 255, ${0.3 * a})`);
+        hg.addColorStop(1, 'rgba(120, 40, 200, 0)');
+        ctx.fillStyle = hg;
+        ctx.fillRect(hx - r, hy - r, r * 2, r * 2);
+        const handSpawn = 28 * dt * a;
+        for (let i = 0; i < handSpawn + Math.random() - 0.5; i++) {
+          const ang = Math.random() * TAU, rr = F.s * (0.5 + Math.random() * 3.5);
+          this.particles.push({
+            x: hx + Math.cos(ang) * rr, y: hy + Math.sin(ang) * rr,
+            vx: (Math.random() - 0.5) * F.s * 2, vy: -F.s * (1 + Math.random() * 3),
+            life: 0, max: 0.6 + Math.random() * 0.7, size: F.s * (0.2 + Math.random() * 0.4),
+          });
+        }
+      }
+    }
     const ps = this.particles;
     for (let i = ps.length - 1; i >= 0; i--) {
       const p = ps[i];
