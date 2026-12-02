@@ -298,6 +298,31 @@ export class Body {
     ctx.restore();
   }
 
+  // A soft chest/bust outline on the (real) torso: under-bust curves + a centre line, faded by
+  // how much you face the camera. Adds feminine definition to the filter body.
+  drawChest(ctx, B, lw) {
+    const front = smoothstep(0.12, 0.5, B.front);
+    if (front < 0.04) return;
+    const down = B.down;
+    let across = [-down[1], down[0]];
+    if (across[0] < 0) across = [-across[0], -across[1]];
+    const L = Math.max(Math.hypot(B.sm[0] - B.hm[0], B.sm[1] - B.hm[1]), B.shoulderW);
+    const Wd = B.shoulderW * 0.5;
+    const pt = (u, t) => [B.sm[0] + across[0] * u * Wd + down[0] * t * L, B.sm[1] + across[1] * u * Wd + down[1] * t * L];
+    ctx.save();
+    ctx.globalAlpha = front * 0.55;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = PAL.ink;
+    ctx.lineWidth = lw * 1.1;
+    for (const sgn of [-1, 1]) {
+      const a = pt(sgn * 0.06, 0.26), b = pt(sgn * 0.6, 0.34), c = pt(sgn * 0.32, 0.46);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(b[0], b[1], c[0], c[1]); ctx.stroke();
+    }
+    const c0 = pt(0, 0.2), c1 = pt(0, 0.46);
+    ctx.beginPath(); ctx.moveTo(c0[0], c0[1]); ctx.lineTo(c1[0], c1[1]); ctx.stroke();
+    ctx.restore();
+  }
+
   // Seen from behind: her long hair over your back.
   drawBackView(ctx, B, dt, lw) {
     const a = smoothstep(-0.12, -0.42, B.front);

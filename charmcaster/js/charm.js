@@ -720,6 +720,35 @@ export class Charm {
     ctx.ellipse(hx, hy, s * 0.17, s * 0.1, Math.atan2(uy, ux), 0, TAU);
     ctx.fillStyle = PAL.lipHi;
     ctx.fill();
+
+    // tongue tracing: when you stick your tongue out, hers extends out of the mouth (MediaPipe
+    // has no tongue landmarks, so this rides the tongueOut expression, not the exact shape).
+    const tongueOut = F.bs('tongueOut') || 0;
+    if (tongueOut > 0.12 && gap > 0.1) {
+      const to = Math.min(1.0, (tongueOut - 0.1) * 1.25);
+      const base = tf(14);
+      const len = s * (0.35 + 1.0 * to), wid = s * 0.3;
+      const tip = [base[0] + vx * len, base[1] + vy * len];
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.fillStyle = PAL.tongue;
+      ctx.strokeStyle = PAL.ink;
+      ctx.lineWidth = F.lw * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(base[0] - ux * wid, base[1] - uy * wid);
+      ctx.quadraticCurveTo(base[0] - ux * wid + vx * len * 0.5, base[1] - uy * wid + vy * len * 0.5, tip[0], tip[1]);
+      ctx.quadraticCurveTo(base[0] + ux * wid + vx * len * 0.5, base[1] + uy * wid + vy * len * 0.5, base[0] + ux * wid, base[1] + uy * wid);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = PAL.mouth;
+      ctx.lineWidth = F.lw * 0.7;
+      ctx.beginPath();
+      ctx.moveTo(base[0] + vx * len * 0.2, base[1] + vy * len * 0.2);
+      ctx.lineTo(base[0] + vx * len * 0.78, base[1] + vy * len * 0.78);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   drawCap(ctx, F) {

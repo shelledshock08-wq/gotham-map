@@ -206,8 +206,8 @@ vec2 warpBody(vec2 uv) {
   float along = dot(q, dir);
   float t = along / len;                 // 0 shoulders, 1 hips
   vec2 lateral = q - dir * along;
-  float d0 = (t - 0.0) / 0.20, dW = (t - 0.5) / 0.20, dH = (t - 0.95) / 0.24;
-  float k = 1.0 + (-0.13 * exp(-d0 * d0) - 0.22 * exp(-dW * dW) + 0.22 * exp(-dH * dH)) * uWarp;
+  float d0 = (t - 0.0) / 0.20, dW = (t - 0.5) / 0.20, dH = (t - 0.95) / 0.24, dB = (t - 1.18) / 0.24;
+  float k = 1.0 + (-0.13 * exp(-d0 * d0) - 0.22 * exp(-dW * dW) + 0.32 * exp(-dH * dH) + 0.18 * exp(-dB * dB)) * uWarp;
   float fall = 1.0 - smoothstep(uBodyHalfW, uBodyHalfW * 1.9, length(lateral));
   k = mix(1.0, k, fall);
   return A + dir * along + lateral / max(k, 0.3);

@@ -449,6 +449,7 @@ function frame(now) {
       body.drawFigure(outCtx, B, (x, y) => figSample(src, x, y, W, H, mirror), lw);
     }
     if (backView) body.drawBackView(outCtx, B, dt, lw); // her hair/head over the back of the figure
+    if (B && !backView && !(OPT.figure || state.figureOn)) body.drawChest(outCtx, B, lw);
     for (const { F, charm } of frames) charm.drawFront(outCtx, F);
   }
   const t2 = performance.now();

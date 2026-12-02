@@ -345,7 +345,7 @@ export class Tracker {
     // full-body shot: the face is too small for the detector, so find it through the body
     const p = this.pose;
     const cropSize = p ? this.headSize(p, srcW, srcH) * 2.7 : 0;
-    if (p && p.front > -0.3 && this.headVisible(p) && cropSize < 0.7 * Math.min(srcW, srcH)
+    if (p && p.front > -0.3 && this.headVisible(p) && this.headInFrame(p) && cropSize < 0.7 * Math.min(srcW, srcH)
       && !dets.some((d) => this.nearPoseHead(d.p, p, srcW, srcH))) {
       const crop = this.cropFace ? this.detectFaceInCrop(source, ts, p, cropSize, srcW, srcH) : null;
       dets.push(crop || { p: this.poseFace(p, srcW, srcH), cats: null, synthetic: true });
@@ -420,6 +420,13 @@ export class Tracker {
 
   headVisible(p) {
     return p.vis[POSE.NOSE] > 0.5 && (p.vis[POSE.L_EYE] > 0.5 || p.vis[POSE.R_EYE] > 0.5);
+  }
+
+  // The real head must be inside the frame to draw a head at all, so the cartoon head is strictly
+  // tied to your head and never appears from body pose alone when your head is out of view.
+  headInFrame(p) {
+    const x = p.lm[0], y = p.lm[1]; // nose, normalized
+    return x > 0.04 && x < 0.96 && y > 0.03 && y < 0.97;
   }
 
   // Ear-to-ear distance in pixels, a stable head size from the body landmarks.
