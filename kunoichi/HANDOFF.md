@@ -115,6 +115,13 @@ gives a short-lived secret. Then WebRTC: the SDP offer goes to `POST /v1/realtim
 travel on the `oai-events` data channel, and the caller is nudged with a system item plus `response.create`.
 
 Both providers:
+- Character editor in the sheet ("Characters"): personality, the situation for the call and the
+  opening line per caller, saved as you type (`kunoichi.persona.<who>`; empty fields fall back to
+  `CALLERS`). The situation is added to the instructions; "Reset to default" clears the edits.
+- Typing during a call (`call.type()`, the box above the shutter): plain text is Karai speaking; a
+  line starting with `/` is a stage direction sent as a bracketed note. This also gets round a bad mic.
+- The tracker keeps a face through the detector's own skipped frames (`faces` uses `faceEvery`).
+  Without that, the head vanished in calls on the user's laptop (12 fps and face detection every 3rd frame = 250 ms gaps).
 - On connect the caller speaks first. After 6 s of silence (`?callgap=`), measured when nobody is
   talking and no reply is running, the caller is nudged to keep the conversation going, with a
   longer gap each time. After 5 unanswered nudges they hang up.

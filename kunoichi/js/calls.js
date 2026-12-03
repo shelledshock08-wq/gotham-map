@@ -118,6 +118,20 @@ function langRule(code) {
   return `\nLanguage: Karai speaks ${name} on this call. Always speak ${name}. The line is bad: if what you heard looks like` +
     ` another language, a strange phrase or nonsense, you misheard her. Don't answer it; say you didn't catch that, in character, in ${name}.`;
 }
+// The user's own edits per caller (the sheet's "Characters" section): personality, the situation for
+// this call, and how they open it. Empty fields fall back to the defaults in CALLERS.
+export function getEdits(who) { try { return JSON.parse(ls.get('kunoichi.persona.' + who, '{}')) || {}; } catch { return {}; } }
+export function setEdits(who, e) {
+  const clean = {};
+  for (const k of ['persona', 'context', 'open']) if (e[k] && e[k].trim()) clean[k] = e[k].trim();
+  ls.set('kunoichi.persona.' + who, Object.keys(clean).length ? JSON.stringify(clean) : '');
+}
+function persona(whoKey) {
+  const who = CALLERS[whoKey], ed = getEdits(whoKey);
+  let text = (ed.persona || who.persona) + '\n' + RULES;
+  if (ed.context) text += `\nWhat's going on right now (the setting for this call): ${ed.context}`;
+  return { text, open: ed.open || who.open };
+}
 export function getModel() { return ls.get(STORE.model, MODELS.full); }
 export function setModel(m) { ls.set(STORE.model, m); }
 
@@ -230,7 +244,7 @@ export class Call {
         body: JSON.stringify({
           session: {
             type: 'realtime', model,
-            instructions: who.persona + '\n' + RULES + langRule(this.lang),
+            instructions: persona(whoKey).text + langRule(this.lang),
             audio: {
               input: { turn_detection: { type: 'semantic_vad', eagerness: 'high' } },
               output: { voice: voiceName },
@@ -281,7 +295,7 @@ export class Call {
   async _startGemini(key, who, p) {
     const models = [...new Set([p.get('gmodel'), ...GEMINI_MODELS].filter(Boolean))];
     const voiceName = p.get(this.whoKey + 'gvoice') || who.gvoice;
-    const system = who.persona + '\n' + RULES + langRule(this.lang);
+    const system = persona(this.whoKey).text + langRule(this.lang);
     // richest setup first; if Google rejects a field, the same model with less, then the next model
     const tries = [];
     for (const m of models) for (const lvl of [3, 2, 1, 0]) tries.push([m, lvl]);
@@ -461,7 +475,7 @@ export class Call {
     if (this.stopRing) { this.stopRing(); this.stopRing = null; }
     this.phase = 'live'; this.started = this.lastQuiet = performance.now();
     this._emit();
-    this._say(this.who.open);
+    this._say(persona(this.whoKey).open);
     this.timer = setInterval(() => this._tick(), 500);
   }
 
@@ -526,6 +540,28 @@ export class Call {
     this._say(n === 1
       ? '(Karai has gone quiet for a few seconds. Keep the call going naturally in character.)'
       : `(Karai is still silent; this is silence number ${n}. Keep it going in character with something new, and you may remark on her silence.)`);
+  }
+
+  // Typed text during a call. Plain text is Karai speaking; text starting with / is a stage direction
+  // (a new situation, a hint, "be angrier"), sent as a note in round brackets.
+  type(text) {
+    text = (text || '').trim();
+    if (!text || !this.active || this.phase !== 'live') return false;
+    const stage = /^[/*]/.test(text);
+    const body = stage ? `(Stage direction from the app, not Karai speaking: ${text.replace(/^[/*]\s*/, '')}. React to it in character now.)` : text;
+    this.nudges = 0; this.lastVoice = performance.now();
+    if (this.provider === 'gemini') {
+      if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: body }] }], turnComplete: true } }));
+      this._flush();
+    } else {
+      this._send({ type: 'output_audio_buffer.clear' });
+      this._send({ type: 'response.cancel' });
+      this._send({ type: 'conversation.item.create', item: { type: 'message', role: stage ? 'system' : 'user', content: [{ type: 'input_text', text: body }] } });
+      this._send({ type: 'response.create' });
+    }
+    this.responding = true;
+    this.lastQuiet = performance.now();
+    return true;
   }
 
   setMuted(m) {

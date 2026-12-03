@@ -8,7 +8,7 @@ import { fitSimilarity } from './geom.js';
 import { RIGID } from './canonical.js';
 import { Capture } from './capture.js';
 import { Voice, micConstraint } from './voice.js';
-import { Call, getKey, setKey, getModel, setModel, getProvider, setProvider, getLang, setLang } from './calls.js';
+import { Call, getKey, setKey, getModel, setModel, getProvider, setProvider, getLang, setLang, CALLERS, getEdits, setEdits } from './calls.js';
 
 // A WebView freezes silently on an uncaught error. Surface it on screen so a crash is readable
 // (and reportable) instead of a mystery freeze. Harmless when nothing goes wrong.
@@ -123,7 +123,9 @@ const voice = new Voice();
 // ---------- calls with Leonardo and the Shredder (calls.js) ----------
 const cs = {
   btn: $('callbtn'), sheet: $('callsheet'), key: $('cs-key'), model: $('cs-model'), close: $('cs-close'),
-  via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'), mic: $('cs-mic'), level: $('cs-level'), lang: $('cs-lang'), test: $('cs-test'), heard: $('callheard'),
+  via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'), mic: $('cs-mic'), level: $('cs-level'), lang: $('cs-lang'), test: $('cs-test'),
+  ceWho: $('ce-who'), cePersona: $('ce-persona'), ceContext: $('ce-context'), ceOpen: $('ce-open'), ceReset: $('ce-reset'),
+  typeForm: $('calltype'), typeInput: $('ct-input'), heard: $('callheard'),
   bar: $('callbar'), dot: $('cb-dot'), who: $('cb-who'), st: $('cb-st'), mute: $('cb-mute'), end: $('cb-end'),
 };
 const call = new Call({
@@ -137,6 +139,7 @@ const call = new Call({
   },
   onState: (s) => {
     cs.bar.hidden = !s.active;
+    if (cs.typeForm.hidden !== !s.active) { cs.typeForm.hidden = !s.active; if (!s.active) cs.typeInput.value = ''; }
     inCall = !!s.active;
     if (!s.active) cs.heard.hidden = true;
     cs.btn.classList.toggle('live', s.active);
@@ -206,6 +209,31 @@ async function startMeter() {
   }
 }
 cs.lang.addEventListener('change', () => setLang(cs.lang.value));
+// character editor: fields show the defaults until you change them; saved as you type
+function loadEditor() {
+  const w = cs.ceWho.value, d = CALLERS[w], e = getEdits(w);
+  cs.cePersona.value = e.persona || d.persona.replace(/\s*\n\s*/g, ' ');
+  cs.ceContext.value = e.context || '';
+  cs.ceOpen.value = e.open || d.open;
+}
+function saveEditor() {
+  const w = cs.ceWho.value, d = CALLERS[w];
+  const same = (a, b) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+  setEdits(w, {
+    persona: same(cs.cePersona.value, d.persona) ? '' : cs.cePersona.value,
+    context: cs.ceContext.value,
+    open: same(cs.ceOpen.value, d.open) ? '' : cs.ceOpen.value,
+  });
+}
+cs.ceWho.addEventListener('change', loadEditor);
+[cs.cePersona, cs.ceContext, cs.ceOpen].forEach((el) => el.addEventListener('input', saveEditor));
+cs.ceReset.addEventListener('click', () => { setEdits(cs.ceWho.value, {}); loadEditor(); toast('Back to the default ' + CALLERS[cs.ceWho.value].name, 1400); });
+loadEditor();
+// typing during a call (also the way round a bad mic)
+cs.typeForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (call.type(cs.typeInput.value)) cs.typeInput.value = '';
+});
 // record 3 s from the chosen mic and play it back: you hear exactly what the call sends
 cs.test.addEventListener('click', () => {
   if (!meter || !window.MediaRecorder) { toast('Microphone not ready', 1500); return; }

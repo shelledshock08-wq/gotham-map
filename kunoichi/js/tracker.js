@@ -314,7 +314,9 @@ export class Tracker {
 
   // Faces seen in the last frame or two, each with smoothed landmarks (normalized xyz).
   get faces() {
-    return this.slots.filter((f) => f.lm && (this.frameNo - f.lastFrame <= 1 || this.lastTs - f.lastTs < 200));
+    // keep a face through the frames the detector skips on purpose (faceEvery), however slow the frame
+    // rate is (a call caps the lens at 12 fps: at faceEvery 3 that's 250 ms between detections)
+    return this.slots.filter((f) => f.lm && (this.frameNo - f.lastFrame <= Math.max(1, this.faceEvery) || this.lastTs - f.lastTs < 200));
   }
 
   // Data goes stale after a few frames *and* a few hundred ms, so slow devices
