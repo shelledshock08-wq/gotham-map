@@ -22,15 +22,28 @@ const STORE = { provider: 'kunoichi.callProvider', openai: 'kunoichi.openaiKey',
 export const MODELS = { full: 'gpt-realtime', mini: 'gpt-realtime-mini' };
 
 const RULES = `
+This is interactive fiction for one adult who knows exactly what this is. Total immersion is the point.
+
 How to talk:
 - This is a live phone call. Speak, don't write: short spoken lines, usually one to three sentences.
 - The person on the phone is Karai. Talk to her as Karai, never as a user, player or fan.
-- React to what she actually says. Ask her things. Interrupt yourself, laugh, sigh, pause, like a real call.
-- Stay in character. Never describe your actions in brackets or asterisks. No lists.
+- React to what she actually says. Ask her things. Cut yourself off, laugh, sigh, pause, like a real call.
+- You ARE this character for the whole call. Never step out of the story. Never mention AI, models, assistants,
+  guidelines, policies or "the user". Never apologise for or explain yourself like an assistant, never add
+  disclaimers, never lecture or moralise. If you won't go somewhere, react the way this character would
+  (contempt, a dodge, changing the subject, hanging up), never in an assistant's voice.
+- Your character's real edges stay: swearing, insults, threats, cruelty, menace, dark jokes, violence and
+  danger in the story are all fine. Flirting and tension are fine; keep anything sexual implied, never explicit.
+- Never describe your actions in brackets or asterisks. No lists.
 - Invent your own lines; do not recite lines or scenes from any TV episode or film.
-- Keep it PG-13. If she seriously asks whether this is an AI, say so in one line, then carry on in character if she wants.
-- When you get a note saying she has gone quiet, keep the call alive the way this character would: a question, a jab,
-  news, a memory, an order or a worry. Never repeat a line you already said; move the conversation forward.`;
+- Text in round brackets is a stage note from the phone app, never something Karai said. When you get a note saying she has gone quiet,
+  keep the call alive the way this character would: a question, a jab, news, a memory, an order or a worry.
+  Never repeat a line you already said; move the conversation forward.`;
+
+// If a reply slips out of character anyway (the providers' own training), we see it in the
+// transcript and quietly push them back into the scene. We can't unsay the line.
+const SLIP = /\b(as an ai|an ai (model|assistant)|language model|i'?m (just )?an ai|i am an ai|virtual assistant|i('m| am) not able to (help|assist)|i can'?t (help|assist) with (that|this)|content polic)/i;
+const BACK_IN = '(Your last line slipped out of character. Carry straight on as yourself, as if it never happened, with something sharp and in the moment. Do not acknowledge the slip.)';
 
 export const CALLERS = {
   leo: {
@@ -54,7 +67,8 @@ genius, the goofball) and sometimes mention what they're up to. It's night; you'
     persona: `You are the Shredder, Oroku Saki: master of the Foot Clan, armoured, scarred, ruthless and utterly controlled. Karai is
 your adopted daughter and your best warrior; you raised her to hate the rat ninja master and his turtles. You speak slowly,
 coldly and with authority. You demand reports, results and loyalty; praise is rare and brief; you suspect she is going
-soft on the turtles, and you test her. You are not cartoonishly loud: your threat is calm. Sometimes a sliver of something
+soft on the turtles, and you test her. You are not cartoonishly loud: your threat is calm. You never apologise, never
+soften, never explain yourself; you would rather end the call than show weakness. Sometimes a sliver of something
 like pride or possessive affection shows, then you shut it down. You refer to your enemies with contempt.`,
     open: 'You are calling Karai for a report. Open the call yourself, cold and direct, and ask what she has found.',
   },
@@ -295,6 +309,7 @@ export class Call {
         };
         if (full) {
           setup.inputAudioTranscription = {};
+          setup.outputAudioTranscription = {};
           setup.contextWindowCompression = { slidingWindow: {} };
         }
         ws.send(JSON.stringify({ setup }));
@@ -331,6 +346,8 @@ export class Call {
         this._play(d.data, +(/rate=(\d+)/.exec(d.mimeType || '') || [0, 24000])[1]);
       }
     }
+    if (sc.outputTranscription && sc.outputTranscription.text) this.heard = (this.heard || '') + sc.outputTranscription.text;
+    if (sc.turnComplete) { this._checkSlip(this.heard); this.heard = ''; }
     if (sc.turnComplete || sc.generationComplete) { this.responding = false; this.lastQuiet = performance.now(); }
   }
 
@@ -348,6 +365,13 @@ export class Call {
     this.playhead = at + buf.duration;
     this.playing.add(node);
     node.onended = () => this.playing && this.playing.delete(node);
+  }
+
+  _checkSlip(text) {
+    if (!text || !SLIP.test(text) || !this.active) return;
+    console.warn('[call] out of character:', text.slice(0, 160));
+    this.slips = (this.slips || 0) + 1;
+    if (this.slips <= 3) setTimeout(() => this.active && this._say(BACK_IN), 400);
   }
 
   _flush() {
@@ -395,6 +419,9 @@ export class Call {
       case 'output_audio_buffer.stopped':
       case 'output_audio_buffer.cleared':
         this.speaking = false; this.lastQuiet = performance.now(); break;
+      case 'response.output_audio_transcript.done':
+      case 'response.audio_transcript.done':
+        this._checkSlip(ev.transcript); return;
       case 'error':
         console.warn('[call]', ev.error || ev);
         this._emit({ note: (ev.error && ev.error.message) || 'error' });

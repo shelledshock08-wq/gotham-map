@@ -20,6 +20,7 @@ Read this before touching `kunoichi/`. It records where the project stood on 202
   look. Known open issues on the head: on a strongly turned head a dark patch of the far hair sheet
   can still show beside the nose; glaring can read as closed eyes; one raised brow, lowered lids and
   shock are weak.
+- **Target:** the user is using the PC version (Electron EXE) first.
 - **Status:** the first build. It was checked headlessly on still photos only (see Testing). It has not
   been tested on the user's phone or PC yet.
 
@@ -115,6 +116,12 @@ Both providers:
   low-end boost, a narrow resonance and a short metallic reverb.
 - The personas describe the characters in my own words and tell the model to make up its own
   lines, not recite the show.
+- Immersion rules (the user asked for no "as an AI" talk): the callers never step out of the story,
+  never mention AI, policies or "the user", never add disclaimers or moralise, and keep their real edges
+  (swearing, threats, cruelty, violence in the story). Flirting is fine; anything sexual stays implied,
+  never explicit. If a reply slips anyway, the transcript is checked against `SLIP` (Gemini
+  `outputAudioTranscription`, OpenAI `response.output_audio_transcript.done`), and the caller gets a
+  stage note to carry on in character (at most 3 times per call).
 - Testing: both were checked headlessly against stand-ins (a fake Gemini socket that sends real
   PCM, and a fake WebRTC peer). Neither was checked against the real services, because the build
   container can't reach Google or OpenAI. A failure shows a toast; the console logs each model it tried.
