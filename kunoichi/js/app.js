@@ -8,6 +8,7 @@ import { fitSimilarity } from './geom.js';
 import { RIGID } from './canonical.js';
 import { Capture } from './capture.js';
 import { Voice, micConstraint } from './voice.js';
+import { handPoints, faceTouches, drawContacts, drawHand, handSize } from './hands.js';
 import { Call, getKey, setKey, getModel, setModel, getProvider, setProvider, getLang, setLang, CALLERS, getEdits, setEdits } from './calls.js';
 
 // A WebView freezes silently on an uncaught error. Surface it on screen so a crash is readable
@@ -363,6 +364,11 @@ const state = {
   fps: 0,
   timings: { track: 0, draw: 0 },
   armor: params.has('armor'), // your clothes as her black suit + silver armour (key A / tap the name chip)
+  gloves: params.get('gloves') !== '0', // her gloves and bracers over your hands, touch sync (key T)
+  lag: 0,        // camera-to-screen delay, ms (smoothed)
+  capK: 1,       // canvas size factor; Immersion mode lowers it to keep the delay down
+  immersive: false,
+  touch: 0,
 };
 
 let tracker, toon, capture, trackerReady = null;
@@ -419,7 +425,7 @@ async function boot() {
     return;
   }
   tracker = tracker || new Tracker({
-    local: OPT.local, cpu: OPT.cpu, gpuSeg: params.has('gpuseg'),
+    local: OPT.local, cpu: OPT.cpu, gpuSeg: params.has('gpuseg'), hands: params.get('hands') !== '0',
     onProgress: (p) => {
       if (!state.running) setProgress(0.1 + 0.85 * p.face, `Summoning Karai… ${Math.round(p.face * 100)}%`);
       else if (p.segState === 'loading') setStatus(`Loading outfit magic… ${Math.round(p.seg * 100)}%`);
@@ -571,10 +577,10 @@ function loop() {
   const v = state.source;
   const perFrame = v && v.requestVideoFrameCallback && v === ui.video;
   const next = () => (perFrame ? v.requestVideoFrameCallback(cb) : requestAnimationFrame(cb));
-  const cb = (now) => {
+  const cb = (now, meta) => {
     if (id !== loopId) return;
     const t = performance.now();
-    if (!inCall || !CALL_FPS || t - lastLensAt >= 1000 / CALL_FPS - 4) { lastLensAt = t; frame(now); }
+    if (!inCall || !CALL_FPS || t - lastLensAt >= 1000 / CALL_FPS - 4) { lastLensAt = t; frame(now, meta); }
     next();
   };
   next();
@@ -586,7 +592,7 @@ setInterval(() => {
 
 function ensureSize(vw, vh) {
   // cap the canvas (WebGL toon + Canvas2D puppet run at this size every frame) smaller on a phone
-  const cap = MOBILE ? 820 : 1280;
+  const cap = (MOBILE ? 820 : 1280) * state.capK;
   const k = Math.min(1, cap / Math.max(vw, vh));
   const W = Math.round(vw * k), H = Math.round(vh * k);
   if (W === state.W && H === state.H) return;
@@ -597,7 +603,7 @@ function ensureSize(vw, vh) {
   puppets.clear();
 }
 
-function frame(now) {
+function frame(now, meta) {
   if (!state.running || document.hidden) return;
   const src = state.source;
   const vw = src.videoWidth || src.naturalWidth || src.width;
@@ -685,7 +691,9 @@ function frame(now) {
     if (B && !backView && !(OPT.figure || state.figureOn)) body.drawChest(outCtx, B, lw);
     for (const { F, puppet } of frames) puppet.drawFront(outCtx, F);
   }
+  drawGloves(frames, B, W, H, mirror, lensOn);
   const t2 = performance.now();
+  measureLag(meta, t0, t2);
 
   // hints
   if (!faces.length && !B && lensOn) {
@@ -704,8 +712,147 @@ function frame(now) {
   if (OPT.debug && state.frames % 10 === 0) {
     const d = tracker.delegates;
     ui.stats.hidden = false;
-    ui.stats.textContent = `${W}x${H} ${state.fps.toFixed(0)} fps | track ${state.timings.track.toFixed(1)} ms | draw ${state.timings.draw.toFixed(1)} ms | face ${d.face} pose ${d.pose || '-'} seg ${d.seg || tracker.segState} x${tracker.segEvery}${B ? ` | facing ${B.front.toFixed(2)}` : ''}`;
+    ui.stats.textContent = `${W}x${H} ${state.fps.toFixed(0)} fps | lag ${state.lag.toFixed(0)} ms | hand ${d.hand || '-'} x${tracker.handEvery} | track ${state.timings.track.toFixed(1)} ms | draw ${state.timings.draw.toFixed(1)} ms | face ${d.face} pose ${d.pose || '-'} seg ${d.seg || tracker.segState} x${tracker.segEvery}${B ? ` | facing ${B.front.toFixed(2)}` : ''}`;
   }
+}
+
+// ---------- her hands + touch sync ----------
+function drawGloves(frames, B, W, H, mirror, lensOn) {
+  const hands = lensOn && state.gloves && tracker.hands ? tracker.hands : [];
+  state.touch = 0;
+  window.__lens.hands = hands.length;
+  if (!hands.length) return;
+  const lw = Math.max(1.5, H / 400) * 1.1;
+  const HP = hands.map((h) => ({ h, P: handPoints(h, W, H, mirror) }));
+  // your fingertips on your face: her fingertips on her face, with the shadow they cast
+  const faces = frames.map(({ F, puppet }) => ({ s: F.s, oval: puppet.faceOval(F) }));
+  const touches = faceTouches(HP.map((x) => x.P), faces);
+  state.touch = touches.length;
+  window.__lens.touch = touches.length;
+  drawContacts(outCtx, touches, [-0.6, -0.8]);
+  for (const { h, P } of HP) {
+    let elbow = null;
+    if (B) {
+      // the pose wrist nearest this hand gives its elbow (15/13 left, 16/14 right)
+      const size = handSize(P);
+      let best = size * 1.6;
+      for (const [wi, ei] of [[15, 13], [16, 14]]) {
+        const d = Math.hypot(B.X[wi] - P[0][0], B.Y[wi] - P[0][1]);
+        if (d < best && B.V[ei] > 0.3) { best = d; elbow = [B.X[ei], B.Y[ei]]; }
+      }
+    }
+    drawHand(outCtx, P, h.back, elbow, lw);
+  }
+}
+
+// ---------- camera-to-screen delay ----------
+// From the moment the camera captured the frame (requestVideoFrameCallback metadata) to when the
+// frame is drawn, plus one display refresh. Past roughly 200 ms a mirror body stops feeling like
+// yours, so Immersion mode shrinks the canvas until it's back under ~150 ms.
+let lagChip = null;
+function measureLag(meta, t0, t2) {
+  const cap = meta && (meta.captureTime || meta.receiveTime || meta.presentationTime);
+  const lag = (cap && cap <= t2 ? t2 - cap : t2 - t0 + 1000 / Math.max(5, state.fps || 30)) + 16;
+  state.lag = state.lag ? state.lag * 0.9 + lag * 0.1 : lag;
+  window.__lens.lag = Math.round(state.lag);
+  if (state.immersive && t2 - (state.adaptAt || 0) > 1500) {
+    state.adaptAt = t2;
+    const k0 = state.capK;
+    if (state.lag > 170 && state.capK > 0.4) state.capK *= 0.85;
+    else if (state.lag < 110 && state.capK < 1) state.capK = Math.min(1, state.capK / 0.85);
+    tracker.lowLatency = state.lag > 150 || (tracker.lowLatency && state.lag > 120);
+    if (state.capK !== k0) console.info('[kunoichi] immersion: canvas x' + state.capK.toFixed(2) + ' for lag ' + state.lag.toFixed(0) + ' ms');
+  }
+  if ((state.immersive || OPT.debug) && state.frames % 10 === 0) {
+    if (!lagChip) {
+      lagChip = document.createElement('div');
+      lagChip.id = 'lagchip';
+      lagChip.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:40;font:600 11px/1 ui-monospace,monospace;'
+        + 'padding:5px 7px;border-radius:6px;background:rgba(0,0,0,.45);pointer-events:none;opacity:.75';
+      document.body.appendChild(lagChip);
+    }
+    const l = state.lag;
+    lagChip.hidden = false;
+    lagChip.style.color = l < 150 ? '#7ee08a' : l < 210 ? '#f0c45a' : '#ff6b6b';
+    lagChip.textContent = `${l.toFixed(0)} ms · ${state.fps.toFixed(0)} fps${state.touch ? ' · touch' : ''}`;
+  } else if (lagChip && !state.immersive && !OPT.debug) lagChip.hidden = true;
+}
+
+// ---------- Immersion mode (key I) + the "becoming" warm-up (key B) ----------
+// Esc in full screen is taken by the browser (it leaves full screen), so leaving full screen
+// also leaves Immersion mode
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) state.immFull = state.immersive;
+  else if (state.immersive && state.immFull) setImmersive(false);
+});
+function setImmersive(on) {
+  state.immersive = on;
+  document.body.classList.toggle('clean', on);
+  if (on) {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {});
+    toast('Immersion: full screen, no UI, lowest delay. I or Esc to leave.', 2600);
+    if (!state.warmedUp) setTimeout(() => state.immersive && startBecoming(), 2800);
+  } else {
+    state.capK = 1; state.immFull = false; tracker.lowLatency = false;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    stopBecoming();
+    if (lagChip && !OPT.debug) lagChip.hidden = true;
+  }
+}
+
+const BECOMING = [
+  { text: 'Look her in the eyes. Slow breath in… and out.', ms: 8000 },
+  { text: 'Raise one hand in front of you and turn it slowly. Those are her gloves.', ms: 9000 },
+  { text: 'Slowly stroke your cheek with your fingertips. Watch her do it.', ms: 14000, touch: 4000 },
+  { text: 'Trace your jawline down to your chin.', ms: 10000, touch: 3000 },
+  { text: 'Rest two fingers on your lips.', ms: 8000, touch: 2500 },
+  { text: 'Narrow your eyes. Smirk. That is your face.', ms: 8000 },
+  { text: 'Say it out loud: “I am Karai.”', ms: 6000 },
+];
+let becoming = null;
+function startBecoming() {
+  stopBecoming();
+  state.warmedUp = true;
+  const box = document.createElement('div');
+  box.id = 'becoming';
+  box.style.cssText = 'position:fixed;left:50%;bottom:9%;transform:translateX(-50%);z-index:45;max-width:min(560px,88vw);'
+    + 'text-align:center;color:#f3efe9;font:500 clamp(16px,2.6vw,22px)/1.35 system-ui,sans-serif;'
+    + 'text-shadow:0 2px 10px #000,0 0 2px #000;transition:opacity .5s;cursor:pointer';
+  const line = document.createElement('div');
+  const bar = document.createElement('div');
+  bar.style.cssText = 'height:2px;margin:10px auto 0;width:0;background:#b8222f;transition:width .2s linear';
+  box.append(line, bar);
+  box.addEventListener('click', stopBecoming);
+  document.body.appendChild(box);
+  becoming = { box, line, bar, step: -1, t0: 0, touched: 0, last: performance.now() };
+  const next = () => {
+    const b = becoming;
+    if (!b) return;
+    b.step++;
+    if (b.step >= BECOMING.length) { stopBecoming(); return; }
+    b.t0 = performance.now(); b.touched = 0;
+    b.box.style.opacity = 0;
+    setTimeout(() => { if (becoming === b) { b.line.textContent = BECOMING[b.step].text; b.box.style.opacity = 1; } }, 350);
+  };
+  next();
+  becoming.timer = setInterval(() => {
+    const b = becoming;
+    if (!b) return;
+    const now = performance.now(), dt = now - b.last;
+    b.last = now;
+    const st = BECOMING[b.step];
+    if (st.touch && state.touch) b.touched += dt;
+    const p = st.touch ? Math.max((now - b.t0) / st.ms, b.touched / st.touch) : (now - b.t0) / st.ms;
+    b.bar.style.width = Math.min(100, p * 100) + '%';
+    b.line.style.color = st.touch && state.touch ? '#ffd9de' : '#f3efe9';
+    if (p >= 1) next();
+  }, 100);
+}
+function stopBecoming() {
+  if (!becoming) return;
+  clearInterval(becoming.timer);
+  becoming.box.remove();
+  becoming = null;
 }
 
 // ---------- UI ----------
@@ -867,14 +1014,23 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'p') {
     if (call.active) call.hangup(); else openCalls();
   } else if (k === 'escape') {
-    closeCalls();
+    if (becoming) stopBecoming();
+    else if (state.immersive) setImmersive(false);
+    else closeCalls();
+  } else if (k === 'i') {
+    setImmersive(!state.immersive);
+  } else if (k === 'b') {
+    if (becoming) stopBecoming(); else startBecoming();
+  } else if (k === 't') {
+    state.gloves = !state.gloves;
+    toast(state.gloves ? 'Her gloves + touch sync: on' : 'Gloves off: your own hands', 1400);
   } else if (k === 'v') {
     voice.toggle()
       .then((on) => toast(on ? 'Voice: Karai — use headphones 🎧' : 'Voice off', 1800))
       .catch(() => toast('Could not start voice (microphone blocked)', 1800));
   }
 });
-if (!TOUCH) ui.hint.textContent = 'Space photo · R record · ← → background · X smoke bomb · A armour · V voice · P call · H hide UI · F fullscreen';
+if (!TOUCH) ui.hint.textContent = 'I immersion · Space photo · R record · ← → background · X smoke · A armour · T gloves · V voice · P call · H hide UI';
 // ?voice starts the voice changer on the first tap (phones have no keyboard; audio needs a gesture)
 if (new URLSearchParams(location.search).has('voice')) {
   const kick = () => { voice.start().then(() => toast('Voice: Karai — use headphones 🎧', 1800)).catch(() => {}); };

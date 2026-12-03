@@ -20,6 +20,9 @@ Read this before touching `kunoichi/`. It records where the project stood on 202
   look. Known open issues on the head: on a strongly turned head a dark patch of the far hair sheet
   can still show beside the nose; glaring can read as closed eyes; one raised brow, lowered lids and
   shock are weak.
+- **v10 (this session):** touch sync and gloves (`js/hands.js`, see "Hands and Immersion" below), more
+  shading on the head (`drawFace`: a three-tone cel face, the jaw's shadow on the neck, hair shadow at the
+  temples, eye sockets, under the lower lip), and calls that drive themselves (agenda, below).
 - **Target:** the user is using the PC version (Electron EXE) first.
 - **Status:** the first build. It was checked headlessly on still photos only (see Testing). It has not
   been tested on the user's phone or PC yet.
@@ -157,6 +160,44 @@ Both providers:
   container can't reach Google or OpenAI. A failure shows a toast; the console logs each model it tried.
 - URL overrides: `?callvia=gemini|openai`, `?gmodel=`, `?leogvoice=`, `?shreddergvoice=`,
   `?rtmodel=`, `?leovoice=`, `?shreddervoice=`, `?callmax=` (minutes).
+
+## Hands and Immersion (v10)
+
+The user asked how to feel more "in her body". The plan rests on body-ownership research: delay under
+roughly 200 ms between moving and seeing (PMC7044746: ownership held at 90–190 ms delay, gone by ~290 ms),
+and synchronous seen/felt touch on the face (the enfacement illusion, Tsakiris 2008, Sforza et al. 2010).
+- `tracker.js`: a HandLandmarker (2 hands, `hand_landmarker.task`, added to `fetch-assets.mjs` and the
+  Electron file list; the APK stages all of `vendor/`). Loaded after the body. Runs only while no pose is
+  known or a pose wrist is visible (`handsLikely`), with its own cadence (`handEvery` 1–3 by cost). A light
+  One Euro filter (3.0, 40) per hand, keyed by handedness; a missed hand is held until stale. `back` (+1
+  back of the hand toward the camera, -1 palm) comes from the world points; the sign was checked on
+  `woman_hands.jpg` (both hands show their backs). `?hands=0` turns it off; the stats line shows the delegate.
+- `hands.js`: `drawHand` (bracer toward the pose elbow when known, glove silhouette in one ink pass + one
+  fill pass, sheen, a plate and studs on the back or a crease on the palm), `faceTouches` (fingertips,
+  extended past the landmark, inside a face outline at about the face's depth: hand size / `F.s` in 5–17),
+  `drawContacts` (a shadow under each touching fingertip, clipped to the face). Drawn after the heads, so a
+  hand in front of the face is in front of her face. Gloves are on by default (`?gloves=0`, key T).
+- Delay meter: `measureLag` uses `requestVideoFrameCallback` metadata (`captureTime`, else
+  `receiveTime`/`presentationTime`) + one refresh; without it, the frame's own time + one frame.
+  `window.__lens.lag`. Shown in Immersion mode and with `?debug`.
+- Immersion mode (I): full screen, `body.clean`, the chip, and every 1.5 s it shrinks the canvas
+  (`state.capK`, down to ~0.38) while the delay is over 170 ms and grows it back under 110 ms; over 150 ms
+  it also sets `tracker.lowLatency` (segmentation every 3rd frame or rarer). Leaving full screen leaves it.
+- "Becoming" warm-up (first Immersion entry, or B): seven timed prompts at the bottom; the face-touch steps
+  advance early once a touch has been seen for a few seconds.
+- Tested headlessly: real hands from `woman_hands.jpg`, and a hand moved onto a face (`touch 3`, gloved
+  fingers over her cheek with contact shadows). Not yet tested on the user's laptop; hand tracking adds
+  work there, so ask for the delay chip's numbers.
+
+## Calls: agenda (v10)
+
+The user asked for calls that are never vague, use explicit language, bring their own topics and are
+always proactive. `RULES` now say: be concrete (names, places, times, numbers), no hedging, you bring
+the topics, every turn ends on something she has to answer, invent the story; swearing, threats and
+violence said plainly. Sexual content still stays implied. Each caller has an `agenda` of 8 situations
+in my own words; `pickAgenda` shuffles 4 into the system prompt per call. The opening goes to item 1,
+and each silence nudge (`_tick`, now after 4.5 s by default) points at the next item, then at inventing
+a new development.
 
 ## Ideas not done yet
 

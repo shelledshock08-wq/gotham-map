@@ -22,6 +22,7 @@ const SOURCES = {
     face: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',
     seg: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite',
     pose: `https://storage.googleapis.com/mediapipe-models/pose_landmarker/${POSE_MODEL}/float16/1/${POSE_MODEL}.task`,
+    hand: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
   },
   // `?local` (and the desktop app) loads copies from ./vendor
   local: {
@@ -29,10 +30,11 @@ const SOURCES = {
     face: './vendor/models/face_landmarker.task',
     seg: './vendor/models/selfie_multiclass_256x256.tflite',
     pose: `./vendor/models/${POSE_MODEL}.task`,
+    hand: './vendor/models/hand_landmarker.task',
   },
 };
 // Fallback sizes for the progress bar when a server sends no Content-Length.
-const APPROX_BYTES = { face: 3758596, seg: 16371837, pose: MOBILE ? 5777746 : 9398198 };
+const APPROX_BYTES = { hand: 7819105, face: 3758596, seg: 16371837, pose: MOBILE ? 5777746 : 9398198 };
 
 export const CLASS = { BG: 0, HAIR: 1, BODY_SKIN: 2, FACE_SKIN: 3, CLOTHES: 4, OTHERS: 5 };
 export const POSE = {
@@ -109,7 +111,7 @@ async function fetchBytes(url, onBytes, approx) {
 }
 
 export class Tracker {
-  constructor({ local = false, cpu = false, gpuSeg = false, onProgress = () => {} } = {}) {
+  constructor({ local = false, cpu = false, gpuSeg = false, hands = true, onProgress = () => {} } = {}) {
     this.src = local ? SOURCES.local : SOURCES.cdn;
     this.forceCpu = cpu;
     // On mobile the segmenter's GPU delegate is the one that crashes the WebView renderer
@@ -141,6 +143,15 @@ export class Tracker {
     this.poseEvery = 1;
     this.poseFrame = 0;
     this.poseMs = 0;
+
+    // hands (21 points each, for her gloves and touch sync); loaded after the body
+    this.wantHands = hands;
+    this.handTask = null;
+    this.hands = [];          // [{ lm: Float32Array(63) image xyz, side: 'Left'|'Right', back: -1..1, ts, frame }]
+    this.handFilters = {};
+    this.handEvery = 1;
+    this.handFrame = 0;
+    this.handMs = 0;
     this.cropCanvas = document.createElement('canvas');
     this.cropCanvas.width = this.cropCanvas.height = 256;
     this.cropCtx = this.cropCanvas.getContext('2d');
@@ -208,6 +219,67 @@ export class Tracker {
     await Promise.all([this.loadSegmenter(), this.loadPose()]);
     this.segState = this.seg ? 'ready' : 'failed';
     this.report();
+    if (this.wantHands) this.loadHands();
+  }
+
+  async loadHands() {
+    if (this.handTask || this.handLoading) return;
+    this.handLoading = true;
+    try {
+      const bytes = await fetchBytes(this.src.hand, () => {}, APPROX_BYTES.hand);
+      this.handTask = await this.createTask(this.lib.HandLandmarker, {
+        baseOptions: { modelAssetBuffer: bytes },
+        runningMode: 'VIDEO',
+        numHands: 2,
+        minHandDetectionConfidence: 0.5,
+        minHandPresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+      }, 'hand');
+    } catch (e) {
+      console.warn('Hand tracking unavailable:', e);
+    }
+    this.handLoading = false;
+  }
+
+  // Only worth running while a hand could be in view: no body yet, or a wrist the pose can see.
+  handsLikely() {
+    const p = this.pose;
+    if (!p) return true;
+    for (const i of [POSE.L_WRIST, POSE.R_WRIST]) {
+      const y = p.lm[i * 3 + 1], x = p.lm[i * 3];
+      if (p.vis[i] > 0.35 && y < 1.08 && x > -0.08 && x < 1.08) return true;
+    }
+    return false;
+  }
+
+  ingestHands(r, ts) {
+    const out = [];
+    const lms = (r && r.landmarks) || [];
+    lms.forEach((h, i) => {
+      if (!h || h.length < 21) return;
+      const cat = r.handedness && r.handedness[i] && r.handedness[i][0];
+      let side = (cat && cat.categoryName) || (i ? 'Right' : 'Left');
+      if (out.some((o) => o.side === side)) side = side === 'Left' ? 'Right' : 'Left';
+      const raw = new Float32Array(63);
+      h.forEach((q, k) => { raw[k * 3] = q.x; raw[k * 3 + 1] = q.y; raw[k * 3 + 2] = q.z; });
+      const prev = this.hands.find((o) => o.side === side);
+      const f = this.handFilters[side] || (this.handFilters[side] = new OneEuroArray(63, 3.0, 40, 1.0));
+      if (!prev) f.reset();
+      const dt = prev ? Math.min(0.2, Math.max(0.001, (ts - prev.ts) / 1000)) : 0;
+      const lm = Float32Array.from(f.apply(raw, dt));
+      // which way the hand faces, from the world points: + = the back of the hand toward the camera
+      const w = r.worldLandmarks && r.worldLandmarks[i];
+      let back = 0;
+      if (w) {
+        const ax = w[5].x - w[0].x, ay = w[5].y - w[0].y, bx = w[17].x - w[0].x, by = w[17].y - w[0].y;
+        const nz = ax * by - ay * bx;
+        back = Math.max(-1, Math.min(1, nz * 900)) * (side === 'Right' ? -1 : 1);
+      }
+      out.push({ lm, side, back: prev ? prev.back * 0.6 + back * 0.4 : back, ts, frame: this.frameNo });
+    });
+    // a hand the detector missed this time is kept until it goes stale (no flicker on one bad frame)
+    for (const h of this.hands) if (!out.some((o) => o.side === h.side)) out.push(h);
+    this.hands = out;
   }
 
   async loadSegmenter() {
@@ -344,6 +416,22 @@ export class Tracker {
     }
     if (this.pose && this.stale(this.pose.frame, this.pose.ts, this.poseEvery + 2)) { this.pose = null; this.poseFilter.reset(); }
 
+    if (this.handTask) {
+      this.handFrame++;
+      if (this.handFrame >= this.handEvery) {
+        this.handFrame = 0;
+        if (this.handsLikely()) {
+          const t0 = performance.now();
+          const r = this.safe('handTask', (t) => t.detectForVideo(source, ts));
+          this.ingestHands(r, ts);
+          const ms = performance.now() - t0;
+          this.handMs = this.handMs ? this.handMs * 0.9 + ms * 0.1 : ms;
+          this.handEvery = this.handMs > 30 ? 3 : this.handMs > 15 ? 2 : 1;
+        } else this.hands = [];
+      }
+      this.hands = this.hands.filter((h) => !this.stale(h.frame, h.ts, this.handEvery + 1));
+    }
+
     const dets = [];
     const p = this.pose;
     // Face landmarking is the heaviest per-frame cost. It has no cadence of its own, so on a
@@ -395,6 +483,8 @@ export class Tracker {
         // On slow devices segment every other frame; the mask is smoothed anyway.
         // CPU seg on mobile is a heavy hitch, so run it rarely; the body mask can lag the face.
         this.segEvery = this.segCpu ? (this.segMs > 90 ? 6 : 4) : (this.segMs > 42 ? 2 : 1);
+        // Immersion mode on a slow machine: the body mask can trail a little; the face and hands can't
+        if (this.lowLatency) this.segEvery = Math.max(this.segEvery * 2, 3);
       }
     }
     return { maskUpdated };
@@ -724,6 +814,6 @@ export class Tracker {
 
   get delegates() {
     const d = (t) => t && t.__delegate;
-    return { face: d(this.face), seg: d(this.seg), pose: d(this.poseTask) };
+    return { face: d(this.face), seg: d(this.seg), pose: d(this.poseTask), hand: d(this.handTask) };
   }
 }

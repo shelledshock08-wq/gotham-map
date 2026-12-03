@@ -12,7 +12,8 @@ const TAU = Math.PI * 2;
 // Sampled from the show's frames.
 export const PAL = {
   ink: '#000000',
-  skin: '#e2d6cf', skinShade: '#a9989c', skinDeep: '#7b6870',
+  skin: '#e2d6cf', skinMid: '#c5b5b4', skinShade: '#a9989c', skinDeep: '#7b6870',
+  neckShadow: 'rgba(52, 38, 58, 0.55)',
   hair: '#26232c', hairShade: '#121016', hairDeep: '#4b4757', hairHi: '#6a6680',
   shadow: 'rgba(70, 58, 78, 0.45)',
   iris: '#c48a2c', irisDeep: '#6e4210', pupil: '#1c0f05', sclera: '#f3efe9',
@@ -571,6 +572,19 @@ export class Karai {
   }
 
   drawFace(ctx, F, oval) {
+    const { X, Y, s } = F;
+    // the face casts a hard shadow down onto the neck (drawn first; the face covers the overlap)
+    const down = rotate(F.pose, 0.18, -1, 0);   // head-down, nudged away from the light
+    ctx.save();
+    ctx.beginPath();
+    smooth(ctx, oval.slice(8, 29).map(([x, y]) => [x + down[0] * s * 2.4, y + down[1] * s * 2.4]), false);
+    smooth(ctx, oval.slice(8, 29).reverse(), false, false);
+    ctx.closePath();
+    ctx.fillStyle = PAL.neckShadow;
+    ctx.fill();
+    ctx.restore();
+
+    // three cel tones: a dark rim, a broad mid-tone on the side away from the light, the lit face
     ctx.save();
     ctx.beginPath();
     smooth(ctx, oval, true);
@@ -578,22 +592,54 @@ export class Karai {
     ctx.fill();
     ctx.clip();
     const lit = rotate(F.pose, -0.75, 0.35, 0);
-    ctx.save();
-    ctx.translate(lit[0] * F.s, lit[1] * F.s);
+    for (const [k, col] of [[0.8, PAL.skinMid], [2.3, PAL.skin]]) {
+      ctx.save();
+      ctx.translate(lit[0] * s * k, lit[1] * s * k);
+      ctx.beginPath();
+      smooth(ctx, oval, true);
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.restore();
+    }
+    // the hair shades the temples and the sides of the forehead
     ctx.beginPath();
-    smooth(ctx, oval, true);
-    ctx.fillStyle = PAL.skin;
-    ctx.fill();
-    ctx.restore();
+    smooth(ctx, oval.slice(25).concat(oval.slice(0, 12)), false);
+    ctx.strokeStyle = PAL.shadow;
+    ctx.lineWidth = s * 1.5;
+    ctx.stroke();
     // soft grey shading on the outer cheeks, under the cheekbones
-    const { X, Y, s } = F;
     for (const [a, b] of [[234, 61], [454, 291]]) {
       const c = mix2([X[a], Y[a]], [X[b], Y[b]], 0.3);
       const g = ctx.createRadialGradient(c[0], c[1] + s * 0.6, 0, c[0], c[1] + s * 0.6, s * 2.4);
-      g.addColorStop(0, 'rgba(123, 104, 112, 0.22)');
+      g.addColorStop(0, 'rgba(123, 104, 112, 0.3)');
       g.addColorStop(1, 'rgba(123, 104, 112, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(c[0] - s * 3, c[1] - s * 2.4, s * 6, s * 6);
+    }
+    // eye sockets: shade where the brow ridge meets the nose
+    for (const [a, b] of [[133, 168], [362, 168]]) {
+      const c = mix2([X[a], Y[a]], [X[b], Y[b]], 0.45);
+      const g = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], s * 1.3);
+      g.addColorStop(0, 'rgba(110, 88, 100, 0.3)');
+      g.addColorStop(1, 'rgba(110, 88, 100, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(c[0] - s * 1.4, c[1] - s * 1.4, s * 2.8, s * 2.8);
+    }
+    // a soft shadow tucked under the lower lip
+    {
+      const c = mix2([X[17], Y[17]], [X[152], Y[152]], 0.2);
+      const w = Math.hypot(X[291] - X[61], Y[291] - Y[61]) * 0.22;
+      const g = ctx.createRadialGradient(c[0], c[1], 0, c[0], c[1], w);
+      g.addColorStop(0, 'rgba(123, 104, 112, 0.28)');
+      g.addColorStop(1, 'rgba(123, 104, 112, 0)');
+      ctx.save();
+      ctx.translate(c[0], c[1]);
+      ctx.rotate(Math.atan2(Y[291] - Y[61], X[291] - X[61]));
+      ctx.scale(1, 0.4);
+      ctx.translate(-c[0], -c[1]);
+      ctx.fillStyle = g;
+      ctx.fillRect(c[0] - w, c[1] - w, w * 2, w * 2);
+      ctx.restore();
     }
     ctx.restore();
     ctx.beginPath();

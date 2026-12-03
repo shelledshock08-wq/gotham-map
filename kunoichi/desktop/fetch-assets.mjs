@@ -12,6 +12,7 @@ const MODELS = {
   'face_landmarker.task': `${GCS}/face_landmarker/face_landmarker/float16/1/face_landmarker.task`,
   'selfie_multiclass_256x256.tflite': `${GCS}/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite`,
   'pose_landmarker_full.task': `${GCS}/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task`,
+  'hand_landmarker.task': `${GCS}/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`,
   'pose_landmarker_lite.task': `${GCS}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
 };
 const RUNTIME = ['vision_bundle.mjs', 'wasm/vision_wasm_internal.js', 'wasm/vision_wasm_internal.wasm',

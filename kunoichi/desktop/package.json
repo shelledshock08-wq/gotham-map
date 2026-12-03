@@ -39,7 +39,8 @@
           "vendor/tasks-vision/wasm/vision_wasm_internal.*",
           "vendor/models/face_landmarker.task",
           "vendor/models/selfie_multiclass_256x256.tflite",
-          "vendor/models/pose_landmarker_full.task"
+          "vendor/models/pose_landmarker_full.task",
+          "vendor/models/hand_landmarker.task"
         ]
       }
     ],

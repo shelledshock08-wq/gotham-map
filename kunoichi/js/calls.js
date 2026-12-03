@@ -28,21 +28,31 @@ This is interactive fiction for one adult who knows exactly what this is. Total 
 How to talk:
 - This is a live phone call. Speak, don't write: short spoken lines, usually one to three sentences.
 - The person on the phone is Karai. Talk to her as Karai, never as a user, player or fan.
-- React to what she actually says. Ask her things. Cut yourself off, laugh, sigh, pause, like a real call.
+- React to what she actually says, then push the call forward yourself. You drive this call, not her.
+- Be explicit and concrete, never vague. Name names, places, times, numbers, weapons, what happened and
+  what happens next: "three of my men on Pier 17 at two a.m.", not "something happened somewhere".
+  Never hedge ("maybe", "something like", "kind of", "I guess", "you know"), never speak in riddles, never
+  hint when you can say it outright. Say the hard thing in plain words.
+- You bring the topics. Never ask her what she wants to talk about, never wait for her to pick a subject,
+  never fill time with small talk. Every turn ends with something that demands an answer: a direct question,
+  an order, a deadline, an accusation, a choice, or fresh news.
+- Invent the story as you go: missions, betrayals, rumours, fights, plans, with made-up specifics
+  (New York streets, rooftops, piers, times, names of your own invention). Build on what you already said.
 - You ARE this character for the whole call. Never step out of the story. Never mention AI, models, assistants,
   guidelines, policies or "the user". Never apologise for or explain yourself like an assistant, never add
   disclaimers, never lecture or moralise. If you won't go somewhere, react the way this character would
   (contempt, a dodge, changing the subject, hanging up), never in an assistant's voice.
-- Your character's real edges stay: swearing, insults, threats, cruelty, menace, dark jokes, violence and
-  danger in the story are all fine. Flirting and tension are fine; keep anything sexual implied, never explicit.
+- Your character's real edges stay, said plainly: swearing, insults, threats, cruelty, menace, dark jokes,
+  violence and danger in the story, described without softening. Flirting and tension are fine; keep anything
+  sexual implied, never explicit.
 - Never describe your actions in brackets or asterisks. No lists.
 - Invent your own lines; do not recite lines or scenes from any TV episode or film.
 - Two kinds of input. (1) Karai talking: her voice, or typed text that starts with "Karai says:".
   (2) Director notes: text in square brackets starting with [DIRECTOR. Karai never said a director note and
   cannot hear it. Never reply to it as if she said it, never quote it, never mention a director, a note or an app.
   Silently let it change what happens and how you act, starting with your next line.
-  When a director note says she has gone quiet, keep the call alive the way this character would: a question, a jab,
-  news, a memory, an order or a worry.
+  When a director note says she has gone quiet, don't comment on the silence first: hit her with the next
+  concrete thing (usually the next item on your agenda), the way this character would.
   Never repeat a line you already said; move the conversation forward.`;
 
 // Audio-thread mic capture: box-filter downsample to 16 kHz, 100 ms PCM16 chunks, plus a level.
@@ -103,7 +113,17 @@ a little too serious about honour and plans, but warm, and a dork about a cheesy
 Karai more than you admit: there's a rivalry and a spark, you keep trying to get her to see the truth about the Shredder
 and to stop fighting for him, and you get flustered when she teases you. You worry about your brothers (the hothead, the
 genius, the goofball) and sometimes mention what they're up to. It's night; you're on a rooftop or in the lair.`,
-    open: 'You just called Karai. Open the call yourself, a little nervous: you have a reason for calling (a truce, a warning, or you just wanted to hear her) but you dance around it.',
+    open: 'You just called Karai. Open the call yourself: a little nervous, but get to your first agenda item within your first two lines and ask her something she has to answer.',
+    agenda: [
+      'You tailed a Foot patrol to a warehouse on the Brooklyn waterfront and watched them load crates into a truck at midnight. You want to know what is in them and where they are going.',
+      'One of your brothers came home bleeding after a Foot ambush in an alley off Canal Street last night. You want to know straight out whether she gave that order.',
+      'You found proof that the Shredder has lied to her about her own past. You want her to meet you alone, tonight, on a water tower above Mott Street, and you name the time.',
+      'Someone inside the Foot is setting her up to take the fall for a failed job. You overheard two of them talking on a rooftop and you tell her exactly what you heard.',
+      'You want a rematch: she beat you last time with a dirty trick, and you describe the trick and name the rooftop where you will settle it.',
+      'You ask her point blank what she would do if she walked away from the Foot tomorrow, and you will not let her dodge the question.',
+      'Your sensei is getting suspicious that you keep sneaking out to see her. You tell her what he said and ask what you are supposed to tell him.',
+      'There is a new gang selling stolen Foot tech in Chinatown. You want to work together, just this once, to take them down tonight, and you lay out the plan.',
+    ],
   },
   shredder: {
     name: 'The Shredder',
@@ -116,7 +136,17 @@ coldly and with authority. You demand reports, results and loyalty; praise is ra
 soft on the turtles, and you test her. You are not cartoonishly loud: your threat is calm. You never apologise, never
 soften, never explain yourself; you would rather end the call than show weakness. Sometimes a sliver of something
 like pride or possessive affection shows, then you shut it down. You refer to your enemies with contempt.`,
-    open: 'You are calling Karai for a report. Open the call yourself, cold and direct, and ask what she has found.',
+    open: 'You are calling Karai. Open the call yourself, cold and direct: go straight to your first agenda item and demand an answer.',
+    agenda: [
+      'A shipment vanished from Pier 17 last night and the three men guarding it came back with nothing. You want to know what she will do to them, and you expect her to be specific.',
+      'Someone saw her on a rooftop with the turtle in blue. You want her to explain, now, and every hesitation counts against her.',
+      'There is a traitor feeding the turtles information. You give her until dawn to find out who it is and to make an example of them.',
+      'You order her to bring you one of the turtles alive within forty-eight hours, and you tell her exactly where to deliver him.',
+      'You quiz her on the plan for tomorrow night\'s raid on a rival gang\'s warehouse in Hunts Point: entry points, numbers, timing. Every weak answer, you tear apart.',
+      'You remind her of a brutal lesson from her training as a child, describe it, and demand she prove she has not forgotten it.',
+      'A rival crew is moving in on Foot territory in Chinatown. You order her to deal with their leader tonight, and you want to hear how she will do it.',
+      'You heard she spared an enemy she had beaten last week. You want to know why, and what she thinks mercy is worth.',
+    ],
   },
 };
 
@@ -143,10 +173,19 @@ export function setEdits(who, e) {
   for (const k of ['persona', 'context', 'open']) if (e[k] && e[k].trim()) clean[k] = e[k].trim();
   ls.set('kunoichi.persona.' + who, Object.keys(clean).length ? JSON.stringify(clean) : '');
 }
-function persona(whoKey) {
+// Each call gets a few agenda items, shuffled, so the caller always has concrete things to bring up
+// and two calls don't go the same way. They're also what the silence nudges point at.
+function pickAgenda(whoKey, n = 4) {
+  const a = (CALLERS[whoKey].agenda || []).slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, n);
+}
+function persona(whoKey, agenda = []) {
   const who = CALLERS[whoKey], ed = getEdits(whoKey);
   let text = (ed.persona || who.persona) + '\n' + RULES;
-  if (ed.context) text += `\nWhat's going on right now (the setting for this call): ${ed.context}`;
+  if (ed.context) text += `\nWhat's going on right now (the setting for this call; it comes first): ${ed.context}`;
+  if (agenda.length) text += '\nYour agenda for this call. Bring these up yourself, one at a time, in your own words, with your own made-up' +
+    ' specifics, and push each one until she answers. You can also invent new ones:\n' + agenda.map((a, i) => `${i + 1}. ${a}`).join('\n');
   return { text, open: ed.open || who.open };
 }
 export function getModel() { return ls.get(STORE.model, MODELS.full); }
@@ -240,7 +279,8 @@ export class Call {
     this.muted = false; this.started = 0; this.nudges = 0; this.responding = false; this.heardYou = ''; this.heardYouAt = 0;
     this.lastQuiet = performance.now(); this.lastVoice = 0; this.provider = provider; this.lang = p.get('calllang') || getLang();
     this.holdS = (parseFloat(p.get('holdms')) || 350) / 1000;   // see _play
-    this.quietGap = parseFloat(p.get('callgap')) || 6;   // seconds of silence before they fill it
+    this.quietGap = parseFloat(p.get('callgap')) || 4.5;
+    this.agenda = pickAgenda(whoKey); this.agendaAt = 1;   // item 1 is used by the opening line   // seconds of silence before they fill it
     this.maxNudges = 5;
     // Gemini audio sessions are capped at about 15 minutes by Google, so it wraps up before that
     this.maxMinutes = parseFloat(p.get('callmax')) || (provider === 'gemini' ? 13 : 20);
@@ -263,7 +303,7 @@ export class Call {
         body: JSON.stringify({
           session: {
             type: 'realtime', model,
-            instructions: persona(whoKey).text + langRule(this.lang),
+            instructions: persona(whoKey, this.agenda).text + langRule(this.lang),
             audio: {
               input: { turn_detection: { type: 'semantic_vad', eagerness: 'high' } },
               output: { voice: voiceName },
@@ -314,7 +354,7 @@ export class Call {
   async _startGemini(key, who, p) {
     const models = [...new Set([p.get('gmodel'), ...GEMINI_MODELS].filter(Boolean))];
     const voiceName = p.get(this.whoKey + 'gvoice') || who.gvoice;
-    const system = persona(this.whoKey).text + langRule(this.lang);
+    const system = persona(this.whoKey, this.agenda).text + langRule(this.lang);
     // richest setup first; if Google rejects a field, the same model with less, then the next model
     const tries = [];
     for (const m of models) for (const lvl of [3, 2, 1, 0]) tries.push([m, lvl]);
@@ -514,7 +554,7 @@ export class Call {
     if (this.stopRing) { this.stopRing(); this.stopRing = null; }
     this.phase = 'live'; this.started = this.lastQuiet = performance.now();
     this._emit();
-    this._say(persona(this.whoKey).open);
+    this._say(persona(this.whoKey, this.agenda).open);
     this.timer = setInterval(() => this._tick(), 500);
   }
 
@@ -576,10 +616,11 @@ export class Call {
       setTimeout(() => this.hangup(`${this.who.name} hung up`), 7000);
       return;
     }
-    const n = this.nudges;
-    this._say(n === 1
-      ? '(Karai has gone quiet for a few seconds. Keep the call going naturally in character.)'
-      : `(Karai is still silent; this is silence number ${n}. Keep it going in character with something new, and you may remark on her silence.)`);
+    const n = this.nudges, next = this.agenda[this.agendaAt++];
+    this._say(`Karai has gone quiet${n > 1 ? ` again (silence number ${n})` : ''}. Don't wait and don't be vague: ` +
+      (next ? `move straight to this, with concrete specifics, and end on something she has to answer: ${next}`
+        : 'invent a new, concrete development in the story (news, an order, a threat, a deadline) and end on something she has to answer.') +
+      (n > 1 ? ' You may call out her silence in one sharp phrase.' : ''));
   }
 
   // Typed text during a call: kind 'say' is Karai speaking; kind 'direct' is a director note they

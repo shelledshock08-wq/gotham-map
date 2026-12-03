@@ -1,10 +1,10 @@
 // Offline support: the app shell is network-first (updates land right away),
 // the MediaPipe runtime and models are cache-first (their URLs are versioned).
-const SHELL_CACHE = 'kunoichi-shell-v3';
+const SHELL_CACHE = 'kunoichi-shell-v4';
 const MODEL_CACHE = 'kunoichi-models-v1';
 const SHELL = [
   './', './index.html', './manifest.webmanifest',
-  './js/app.js', './js/tracker.js', './js/toon.js', './js/karai.js', './js/body.js', './js/geom.js', './js/canonical.js', './js/capture.js', './js/voice.js', './js/calls.js',
+  './js/app.js', './js/tracker.js', './js/toon.js', './js/karai.js', './js/body.js', './js/geom.js', './js/canonical.js', './js/capture.js', './js/voice.js', './js/calls.js', './js/hands.js',
   './icons/icon.svg', './icons/icon-192.png',
 ];
 const IMMUTABLE = /cdn\.jsdelivr\.net\/npm\/@mediapipe\/tasks-vision@|storage\.googleapis\.com\/mediapipe-models\//;
