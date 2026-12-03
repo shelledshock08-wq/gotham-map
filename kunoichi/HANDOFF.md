@@ -21,9 +21,9 @@ Read this before touching `kunoichi/`. It records where the project stood on 202
 
 | File | Change |
 |---|---|
-| `js/karai.js` (was `charm.js`) | New puppet `Karai`. Nape layer, cap, bob side panels (`BOB`, x mirrored per side; the side turned away is drawn under the cap), ears with three dark rings and a lobe stud, face with a narrowed jaw (`JAW`), eyes (amber iris, liner with a long wing plus a thick lower liner meeting it, smoky lid shadow), red twin-peak marks on each brow, the beauty mark under her right eye (`EYES[0].mole`), fringe (`BANG_TOP` and `BANG_EDGE`: tips stop at the brows and the middle one dips to the bridge of the nose), and two long front locks (`Strand`, one sharp tip each). Effects: the smoke bomb (`bomb` and `drawSmoke`, set off by raising the brows or holding X: solid puffs that swell and shrink, shaded as one cloud) and the blade trails (`trails` and `drawSlash`, a hand moving faster than about 1.1 to 2.2 m/s). The Charmcaster spell, runes and touch shimmer are gone. `drawBack` is empty because the bob is short |
+| `js/karai.js` (was `charm.js`) | New puppet `Karai`. Nape layer, cap, bob side panels (`BOB`, x mirrored per side; the side turned away is drawn under the cap), ears with three dark rings and a lobe stud, face with a narrowed jaw (`JAW`), eyes (amber iris, liner with a long wing plus a thick lower liner meeting it, smoky lid shadow), red twin-peak marks on each brow, the beauty mark under her right eye (`EYES[0].mole`), fringe (`BANG_TOP` and `BANG_EDGE`: four big curved locks; the middle one ends between the eyes and the notches above each eye are high so the war paint shows), and two wide side sheets hanging to points at the neck (`Strand`, one sharp tip each). Only her right ear is drawn (tucked out); the left stays under the hair. The face oval is narrowed 7% across and the chin is pointed (`JAW`), with soft grey shading on the cheeks and nose. Effects: the smoke bomb (`bomb` and `drawSmoke`, set off by raising the brows or holding X: solid puffs that swell and shrink, shaded as one cloud) and the blade trails (`trails` and `drawSlash`, a hand moving faster than about 1.1 to 2.2 m/s). The Charmcaster spell, runes and touch shimmer are gone. `drawBack` is empty because the bob is short |
 | `js/body.js` | The back view draws a short bob instead of long hair |
-| `js/toon.js` | Black hair and pale skin with lavender shadows. `uArmor` recolours clothing: dark becomes the black suit, light becomes silver plate. Mode 1 is now the night city (the old lair), mode 2 is the dojo with shoji screens (the old stained glass); the internal keys `lair` and `glass` are unchanged |
+| `js/toon.js` | Black hair and pale grey-beige skin. On the night city and dojo backgrounds your real hair is erased to background (no outline), so a bigger hairdo never sticks out around her bob; on comic it stays flat black. `uArmor` recolours clothing: dark becomes the black suit, light becomes silver plate. Mode 1 is now the night city (the old lair), mode 2 is the dojo with shoji screens (the old stained glass); the internal keys `lair` and `glass` are unchanged |
 | `js/app.js` | `state.armor` (`?armor`, the A key, a tap on the HUD chip); labels |
 | `js/voice.js` | Default pitch 0.36 instead of 0.42 |
 | `index.html`, `manifest.webmanifest`, `icons/` | Rebranded: night purple, silver and crimson; a crossed-kunai emblem |
@@ -49,6 +49,13 @@ pass with no drawn head. Run it again before treating that as a bug. Add `&spell
   nothing more.
 - Do not render genitals, nipples or an anus on the user's real body. This is the same boundary
   as Charmcaster, which the user has already been refused on.
+
+## History
+
+- v1 looked too little like her (the user compared it with a frame from the show). v2 reworked the
+  fringe into big curved locks, swapped the thin locks for wide side sheets, made the eyes narrow,
+  upswept and heavy-lidded with thick liner, turned the war paint into a slanted brush flame,
+  narrowed the face and added grey shading. Compare new tweaks against the show's frames, not by eye.
 
 ## Ideas not done yet
 

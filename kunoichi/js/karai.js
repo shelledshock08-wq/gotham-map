@@ -12,12 +12,12 @@ const TAU = Math.PI * 2;
 // Sampled from the show's frames.
 export const PAL = {
   ink: '#000000',
-  skin: '#ece0d9', skinShade: '#c3b0b8', skinDeep: '#8f7787',
+  skin: '#e2d6cf', skinShade: '#a9989c', skinDeep: '#7b6870',
   hair: '#26232c', hairShade: '#121016', hairDeep: '#4b4757', hairHi: '#6a6680',
-  shadow: 'rgba(84, 70, 104, 0.34)',
+  shadow: 'rgba(70, 58, 78, 0.45)',
   iris: '#c48a2c', irisDeep: '#6e4210', pupil: '#1c0f05', sclera: '#f3efe9',
-  lips: '#8b1d2e', lipHi: '#c84d5d', mouth: '#3a0b13', teeth: '#f1eee8', tongue: '#b04a58',
-  red: '#c71f31', redDeep: '#8a0f1e',
+  lips: '#7f1a2b', lipHi: '#b8424f', mouth: '#3a0b13', teeth: '#f1eee8', tongue: '#b04a58',
+  red: '#b8222f', redDeep: '#6e0c17',
   metal: '#2c2c35', metalHi: '#c9ccd6',
   smoke: '#8b879f', smokeShade: '#5f5a77', smokeHi: '#c2bfd3',
   steel: '#e9edf7',
@@ -26,8 +26,8 @@ export const PAL = {
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
   152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 // lower jaw: pulled in toward the chin for her narrow, pointed face
-const JAW = new Map([[397, 0.06], [365, 0.1], [379, 0.13], [378, 0.15], [400, 0.14], [377, 0.1],
-  [148, 0.1], [176, 0.14], [149, 0.15], [150, 0.13], [136, 0.1], [172, 0.06]]);
+const JAW = new Map([[288, 0.04], [397, 0.1], [365, 0.16], [379, 0.22], [378, 0.26], [400, 0.26], [377, 0.2],
+  [148, 0.2], [176, 0.26], [149, 0.26], [150, 0.22], [136, 0.16], [172, 0.1], [58, 0.04]]);
 const EYES = [
   { // subject's right eye (the beauty mark sits under this one)
     upper: [33, 246, 161, 160, 159, 158, 157, 173, 133],
@@ -211,7 +211,7 @@ function drawRibbon(ctx, F, S, opt) {
   for (let j = 0; j <= 2 * k; j++) {
     const off = lerp(we, -we, j / (2 * k));
     if (j % 2 === 1) {
-      const len = we * (k === 1 ? 3.2 : 1.4 + 0.6 * Math.abs(Math.sin(j * 1.7 + 0.6)));
+      const len = we * (k === 1 ? 4.5 : 1.4 + 0.6 * Math.abs(Math.sin(j * 1.7 + 0.6)));
       tips.push([e[0] + nx * off + te[0] * len, e[1] + ny * off + te[1] * len]);
     } else if (j > 0 && j < 2 * k) {
       tips.push([e[0] + nx * off, e[1] + ny * off]);
@@ -264,15 +264,14 @@ function drawRibbon(ctx, F, S, opt) {
 // ---------- the fringe ----------
 
 // Crown line, her left (+x) -> her right (-x), then the spiked lower edge back across.
-const BANG_TOP = [[8.6, 6.0], [7.6, 9.8], [3.2, 12.4], [-2.4, 12.3], [-7.4, 10.0], [-8.9, 5.8]];
+const BANG_TOP = [[8.9, 5.4], [8.0, 9.8], [3.6, 12.6], [-2.4, 12.4], [-7.6, 10.0], [-9.2, 5.0]];
 // lower edge, her right -> her left: sharp tips (t) and notches (n). Tips stop at the brows;
 // the middle one dips to the bridge of the nose.
 const BANG_EDGE = [
-  ['t', -9.6, 2.4], ['n', -7.6, 7.4], ['t', -6.2, 5.6], ['n', -4.8, 7.8], ['t', -3.2, 5.3],
-  ['n', -1.8, 7.3], ['t', -0.2, 3.6], ['n', 1.3, 7.2], ['t', 3.0, 5.4], ['n', 4.5, 7.8],
-  ['t', 6.1, 5.7], ['n', 7.5, 7.4], ['t', 9.5, 2.6],
+  ['t', -9.4, 1.8], ['n', -5.0, 7.2], ['t', -0.6, 2.3], ['n', 1.6, 6.4], ['t', 3.2, 4.9],
+  ['n', 5.0, 7.2], ['t', 9.2, 2.2],
 ];
-const PART = [1.6, 12.4];
+const PART = [2.4, 12.6];
 
 // One side of the bob, behind the ear: temple -> down the cheek -> a point at the jaw ->
 // up the back to a sharp corner -> crown. x is multiplied by the side (+1 her left, -1 her right).
@@ -288,13 +287,13 @@ const NAPE = [[8.6, 4.0], [9.0, -10.9], [5.2, -9.2], [3.6, -6.4], [-3.6, -6.4], 
 export class Karai {
   constructor() {
     this.strands = {
-      // long thin locks hanging in front of the ears down to the collarbone
+      // the side sheets of the bob, hanging past the cheeks to sharp points at the neck
       left: new Strand(
-        [[7.0, 4.8, 0.6], [7.7, 0.0, 0.8], [7.9, -5.0, 1.0], [7.8, -10.0, 1.2], [7.6, -14.6, 1.4]],
-        [0.75, 0.7, 0.62, 0.5, 0.32], { stiff: 0.2, tips: 1 }),
+        [[7.9, 5.6, 0.2], [9.0, 1.0, 0.0], [9.0, -4.0, -0.4], [8.3, -8.6, -0.8], [7.4, -12.6, -1.0]],
+        [1.5, 1.9, 1.8, 1.35, 0.55], { stiff: 0.26, tips: 1 }),
       right: new Strand(
-        [[-7.0, 4.8, 0.6], [-7.7, 0.0, 0.8], [-7.9, -5.0, 1.0], [-7.8, -10.0, 1.2], [-7.6, -14.6, 1.4]],
-        [0.75, 0.7, 0.62, 0.5, 0.32], { stiff: 0.2, tips: 1 }),
+        [[-7.9, 5.6, 0.2], [-9.0, 1.0, 0.0], [-9.0, -4.0, -0.4], [-8.3, -8.6, -0.8], [-7.4, -12.6, -1.0]],
+        [1.5, 1.9, 1.8, 1.35, 0.55], { stiff: 0.26, tips: 1 }),
     };
     this.smoke = [];
     this.flash = 0;
@@ -416,7 +415,7 @@ export class Karai {
     for (const [i, sgn] of [[0, -1], [1, 1]]) {
       if (away[i]) continue;
       this.drawBob(ctx, F, sgn);
-      this.drawEar(ctx, F, sgn);
+      if (sgn < 0) this.drawEar(ctx, F, sgn); // her right ear is tucked out; the left stays under the hair
     }
 
     const oval = this.faceOval(F);
@@ -542,13 +541,17 @@ export class Karai {
     cx /= OVAL.length; cy /= OVAL.length;
     const grow = F.s * 0.22;
     const chin = [X[152], Y[152]];
+    let ax = X[454] - X[234], ay = Y[454] - Y[234];
+    const al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
     return OVAL.map((i) => {
       const dx = X[i] - cx, dy = Y[i] - cy;
       const d = Math.hypot(dx, dy) || 1;
       let px = X[i] + (dx / d) * grow, py = Y[i] + (dy / d) * grow;
       const k = JAW.get(i);
       if (k) { px = lerp(px, chin[0], k); py = lerp(py, chin[1], k * 0.5); }
-      if (i === 152) { px += (dx / d) * grow * 0.6; py += (dy / d) * grow * 0.6; }
+      if (i === 152) { px += (dx / d) * grow * 1.6; py += (dy / d) * grow * 1.6; }
+      const across = (px - cx) * ax + (py - cy) * ay; // narrower, longer face
+      px -= ax * across * 0.07; py -= ay * across * 0.07;
       return [px, py];
     });
   }
@@ -560,12 +563,24 @@ export class Karai {
     ctx.fillStyle = PAL.skinShade;
     ctx.fill();
     ctx.clip();
-    const lit = rotate(F.pose, -0.32, 0.22, 0);
+    const lit = rotate(F.pose, -0.75, 0.35, 0);
+    ctx.save();
     ctx.translate(lit[0] * F.s, lit[1] * F.s);
     ctx.beginPath();
     smooth(ctx, oval, true);
     ctx.fillStyle = PAL.skin;
     ctx.fill();
+    ctx.restore();
+    // soft grey shading on the outer cheeks, under the cheekbones
+    const { X, Y, s } = F;
+    for (const [a, b] of [[234, 61], [454, 291]]) {
+      const c = mix2([X[a], Y[a]], [X[b], Y[b]], 0.3);
+      const g = ctx.createRadialGradient(c[0], c[1] + s * 0.6, 0, c[0], c[1] + s * 0.6, s * 2.4);
+      g.addColorStop(0, 'rgba(123, 104, 112, 0.22)');
+      g.addColorStop(1, 'rgba(123, 104, 112, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(c[0] - s * 3, c[1] - s * 2.4, s * 6, s * 6);
+    }
     ctx.restore();
     ctx.beginPath();
     smooth(ctx, oval, true);
@@ -587,15 +602,15 @@ export class Karai {
 
     const blink = F.bs(E.blink), wide = F.bs(E.wide);
     const open = (1 - smoothstep(0.42, 0.72, blink)) * (1 + 0.25 * wide);
-    const SX = 1.18, SY = 1.3;
+    const SX = 1.32, SY = 1.12;
     const tf = (x, y, ku) => {
       const dx = x - cx, dy = y - cy;
       const a = dx * ux + dy * uy, b = (dx * vx + dy * vy) * ku;
       // lift the outer corner a little: her eyes are sharp and upswept
-      const lift = Math.max(0, a / len) * len * 0.16;
+      const lift = Math.max(0, a / len) * len * 0.32;
       return [cx + ux * a * SX + vx * (b * SY + lift), cy + uy * a * SX + vy * (b * SY + lift)];
     };
-    const up = E.upper.map((i) => tf(X[i], Y[i], open));
+    const up = E.upper.map((i) => tf(X[i], Y[i], open * 0.78)); // heavy lid sits over the iris
     const lo = E.lower.map((i) => tf(X[i], Y[i], 0.55 + 0.45 * open));
     const sclera = up.concat(lo.slice(1, -1).reverse());
 
@@ -607,7 +622,7 @@ export class Karai {
     ctx.beginPath();
     smooth(ctx, up.map((p) => [p[0] + vx * s * 0.28, p[1] + vy * s * 0.28]), false);
     ctx.strokeStyle = PAL.shadow;
-    ctx.lineWidth = s * 0.6;
+    ctx.lineWidth = s * 0.85;
     ctx.lineCap = 'round';
     ctx.stroke();
     ctx.restore();
@@ -652,10 +667,10 @@ export class Karai {
     const band = [];
     for (let i = n - 1; i >= 0; i--) {
       const t = 1 - i / (n - 1); // 0 inner .. 1 outer
-      const th = s * (0.09 + 0.24 * t * t);
+      const th = s * (0.15 + 0.3 * t * t);
       band.push([up[i][0] + vx * th, up[i][1] + vy * th]);
     }
-    const tip = [up[0][0] + ux * s * 1.05 + vx * s * 0.62, up[0][1] + uy * s * 1.05 + vy * s * 0.62];
+    const tip = [up[0][0] + ux * s * 1.45 + vx * s * 0.7, up[0][1] + uy * s * 1.45 + vy * s * 0.7];
     ctx.beginPath();
     smooth(ctx, up.slice().reverse(), false);
     ctx.lineTo(tip[0], tip[1]);
@@ -669,9 +684,9 @@ export class Karai {
     ctx.lineWidth = F.lw;
     ctx.stroke();
     // lower liner: thick at the outer corner, meeting the wing in a sharp point
-    const lowOuter = lo.slice(0, 7);
-    const lw2 = lowOuter.map((_, i) => s * (0.13 - 0.016 * i));
-    const lowTip = [lo[0][0] + ux * s * 0.55 + vx * s * 0.12, lo[0][1] + uy * s * 0.55 + vy * s * 0.12];
+    const lowOuter = lo.slice(0, 9);
+    const lw2 = lowOuter.map((_, i) => s * (0.2 - 0.017 * i));
+    const lowTip = [lo[0][0] + ux * s * 0.9 + vx * s * 0.3, lo[0][1] + uy * s * 0.9 + vy * s * 0.3];
     taper(ctx, [lowTip, ...lowOuter], [0.01 * s, ...lw2.map((w) => w * 0.5)]);
     ctx.fill();
     // crease
@@ -689,30 +704,29 @@ export class Karai {
     }
 
     // her red war-paint: two sharp peaks standing on the brow (drawn before the brow line)
-    const brow = E.brow.map((i) => [X[i] + vx * s * 0.12, Y[i] + vy * s * 0.12]); // outer -> inner
+    const brow = E.brow.map((i, k) => { const h = 0.12 + [0.05, 0.32, 0.26, 0.12, 0.02][k]; return [X[i] + vx * s * h, Y[i] + vy * s * h]; }); // outer -> inner
     const along = (t) => { // 0 = outer end, 1 = inner end
-      const f = t * (brow.length - 1), i = Math.min(brow.length - 2, Math.floor(f)), k = f - i;
+      const f = t * (brow.length - 1), i = clamp(Math.floor(f), 0, brow.length - 2), k = f - i; // k may run past the ends
       return mix2(brow[i], brow[i + 1], k);
     };
     const peak = (t, h) => { const b = along(t); return [b[0] + vx * h * s, b[1] + vy * h * s]; };
-    const base0 = along(0.08), base1 = along(0.42), base2 = along(0.74);
-    const lo0 = [base0[0] - vx * s * 0.05, base0[1] - vy * s * 0.05];
+    const off = (t, h, lean) => { const b = along(t); return [b[0] + vx * h * s + ux * lean * s, b[1] + vy * h * s + uy * lean * s]; };
+    const paint = [off(0.62, -0.2, 0), off(0.48, 0.3, 0), off(0.34, 1.15, 0.4), off(0.3, 0.35, 0),
+      off(0.14, 1.6, 0.6), off(0.02, 0.25, 0.15), off(-0.02, -0.25, 0.1), off(0.3, -0.32, 0)];
+    ctx.save();
+    ctx.globalAlpha = 0.93;
     ctx.beginPath();
-    ctx.moveTo(lo0[0], lo0[1]);
-    const p1 = peak(0.2, 1.45), p2 = peak(0.52, 1.1);
-    ctx.lineTo(p1[0], p1[1]);
-    ctx.lineTo(base1[0] + vx * s * 0.3, base1[1] + vy * s * 0.3);
-    ctx.lineTo(p2[0], p2[1]);
-    ctx.lineTo(base2[0], base2[1]);
+    paint.forEach((p, k) => (k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
     ctx.closePath();
     ctx.fillStyle = PAL.red;
     ctx.fill();
     ctx.strokeStyle = PAL.redDeep;
-    ctx.lineWidth = F.lw * 0.4;
+    ctx.lineWidth = F.lw * 0.35;
     ctx.stroke();
+    ctx.restore();
 
     // brow: thin, sharply angled, a touch heavier toward the nose
-    taper(ctx, brow, [0.025, 0.06, 0.08, 0.095, 0.085].map((w) => w * s));
+    taper(ctx, brow, [0.03, 0.09, 0.11, 0.12, 0.1].map((w) => w * s));
     ctx.fillStyle = PAL.ink;
     ctx.fill();
 
@@ -736,6 +750,14 @@ export class Karai {
     const leftAla = a[0] < b[0] ? a : b, rightAla = a[0] < b[0] ? b : a;
     const far = this.noseSide < 0 ? leftAla : rightAla, near = this.noseSide < 0 ? rightAla : leftAla;
     const bridge = [X[6], Y[6]], tipP = [X[4], Y[4]], sub = [X[2], Y[2]];
+    ctx.beginPath();
+    ctx.moveTo(bridge[0], bridge[1]);
+    ctx.quadraticCurveTo(lerp(bridge[0], far[0], 0.6), lerp(bridge[1], far[1], 0.5), far[0], far[1]);
+    ctx.lineTo(sub[0], sub[1]);
+    ctx.lineTo(tipP[0], tipP[1]);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(123, 104, 112, 0.2)';
+    ctx.fill();
     const p0 = mix2(bridge, far, 0.18);
     const c = mix2(tipP, far, 0.45);
     const p1 = mix2(sub, far, 0.25);
@@ -851,7 +873,7 @@ export class Karai {
 
   // Sleek black helmet of hair over the skull, with a cool sheen across the crown.
   drawCap(ctx, F) {
-    const e = projectEllipsoid(F.pose, 0, 3.6, -3.8, 9.7, 10.8, 10.4);
+    const e = projectEllipsoid(F.pose, 0, 4.2, -3.6, 10.0, 11.4, 10.6);
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(e.x, e.y, e.rx, e.ry, e.angle, 0, TAU);
@@ -973,7 +995,7 @@ export class Karai {
 
   traceBang(ctx, F, path, withTop = true) {
     const { top, edge } = path;
-    const bow = 0.1;
+    const bow = 0.2; // each lock is a curved blade
     const seg = (a, b, sign) => {
       const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
       const ex = b[0] - a[0], ey = b[1] - a[1];
@@ -1072,12 +1094,12 @@ export class Karai {
   // A human ear with a row of dark rings up the rim and a stud in the lobe.
   drawEar(ctx, F, sgn) {
     const P = (x, y, z) => project(F.pose, x * sgn, y, z);
-    const top = P(7.5, 3.4, -2.3);
-    const tip = P(8.9, 4.6, -4.3);
+    const top = P(7.5, 3.2, -2.3);
+    const tip = P(8.6, 3.9, -4.0);
     const rim = P(9.3, 2.2, -4.9);
     const lobe = P(8.0, -1.4, -3.5);
     const bot = P(7.4, -0.5, -2.6);
-    const c1 = P(8.0, 4.7, -3.0), c2 = P(9.6, 3.8, -4.9), c3 = P(9.2, 0.0, -4.6), c4 = P(7.5, -1.5, -3.0);
+    const c1 = P(7.9, 4.0, -3.0), c2 = P(9.3, 3.6, -4.8), c3 = P(9.2, 0.0, -4.6), c4 = P(7.5, -1.5, -3.0);
     ctx.beginPath();
     ctx.moveTo(top[0], top[1]);
     ctx.quadraticCurveTo(c1[0], c1[1], tip[0], tip[1]);

@@ -195,7 +195,7 @@ vec3 glass(vec2 uv, float L) {
   float post = abs(fract(p.x * 1.6) - 0.5);           // vertical frame posts
   float slat = abs(fract(uv.y * 9.0) - 0.5);           // horizontal slats
   float frame = max(1.0 - smoothstep(0.035, 0.045, 0.5 - post), 1.0 - smoothstep(0.03, 0.045, 0.5 - slat));
-  frame = max(frame, 1.0 - smoothstep(0.012, 0.02, abs(fract(p.x * 4.8) - 0.5) - 0.48));
+  frame = max(frame, smoothstep(0.482, 0.49, abs(fract(p.x * 4.8) - 0.5))); // thin mullions
   vec3 wood = vec3(0.11, 0.08, 0.15);
   vec3 c = mix(paper, wood, frame);
   float vig = 1.0 - smoothstep(0.4, 1.0, length((uv - 0.5) * vec2(1.0, 1.2)));
@@ -275,7 +275,7 @@ void main() {
   float LB = mix(L1, L2, 0.5), rB = mix(r1, r2, 0.5);
   // her hair is black with a cool blue-grey sheen where the light catches it
   vec3 hairC = mix(vec3(0.071, 0.063, 0.086), vec3(0.149, 0.137, 0.173), smoothstep(0.55, 0.62, r2));
-  hairC = mix(hairC, vec3(0.30, 0.29, 0.37), smoothstep(1.12, 1.2, r2));
+  hairC = mix(hairC, vec3(0.20, 0.19, 0.24), smoothstep(1.25, 1.35, r2));
   // pale skin with lavender shadows
   vec3 skinC = tone4(rB, LB, vec3(0.561, 0.467, 0.529), vec3(0.765, 0.69, 0.722), vec3(0.925, 0.878, 0.851), vec3(0.97, 0.945, 0.925), 1.22);
   // cartoon YOUR real clothes: flatten the real colour into drawn cel bands (hue kept), not her outfit
@@ -289,6 +289,10 @@ void main() {
   vec3 otherC = comic(sWB);
   float hw2 = uInk * 0.5;
 
+  // her drawn bob replaces your real hair: on the night city / dojo backgrounds the real hair is
+  // erased to background (so a bigger hairdo never puffs out around hers); on comic it stays flat black
+  float erase = (uMode == 1 || uMode == 2) ? uMaskOn : 0.0;
+  hairC = mix(hairC, bg, erase);
   vec3 col = bg * (1.0 - person) + hairC * hair + skinC * skin + clothC * cloth + otherC * other;
   if (uHideUpper > 0.5) {
     vec2 ppH = vec2(uv.x * uRes.x, (1.0 - uv.y) * uRes.y);
@@ -300,11 +304,11 @@ void main() {
   vec4 mR = maskAt(muv + mo), mL = maskAt(muv - mo), mU = maskAt(muv + no), mD = maskAt(muv - no);
   vec4 gxm = (mR - mL) / 3.0;
   vec4 gym = (mU - mD) / 3.0;
-  float line = iso(person, gxm.a, gym.a, hw2 * 1.45);
-  line = max(line, iso(hair, gxm.r, gym.r, hw2 * 0.8));
+  float line = iso(person - hair * erase, gxm.a - gxm.r * erase, gym.a - gym.r * erase, hw2 * 1.45);
+  line = max(line, iso(hair, gxm.r, gym.r, hw2 * 0.8) * (1.0 - erase));
   line = max(line, iso(cloth, gxm.b, gym.b, hw2 * 0.8));
 
-  float edgeInk = smoothstep(0.26, 0.55, edge) * mix(0.08, 1.0, person) * (1.0 - 0.85 * hair) * (1.0 - 0.35 * cloth);
+  float edgeInk = smoothstep(0.26, 0.55, edge) * mix(0.08, 1.0, person - hair * erase) * (1.0 - 0.85 * hair) * (1.0 - 0.35 * cloth);
   if (uMode == 2) edgeInk *= person + (1.0 - uMaskOn);
   float ink = max(line, edgeInk);
   o = vec4(mix(col, INK, ink), 1.0);

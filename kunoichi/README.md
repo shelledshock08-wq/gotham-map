@@ -16,8 +16,8 @@ CI uploads every build to the release `kunoichi-latest`:
 
 ## What she does
 
-- **Head:** a sleek black bob with a spiked fringe and two long front locks that swing.
-  Amber eyes with heavy winged liner, red war-paint peaks on the brows, a beauty mark under her
+- **Head:** a sleek black bob with a fringe of big curved locks and wide side sheets that swing.
+  Narrow, heavy-lidded amber eyes with thick winged liner, red war paint over the brows, a beauty mark under her
   right eye, dark red lips, and dark rings on both ears. Blinks, smirks, glares and talking are
   all yours.
 - **Body:** your own clothes, cartooned in their own colours. Press **A** (or tap the "Karai" chip)
