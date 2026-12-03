@@ -214,7 +214,7 @@ async function boot() {
     return;
   }
   tracker = tracker || new Tracker({
-    local: OPT.local, cpu: OPT.cpu,
+    local: OPT.local, cpu: OPT.cpu, gpuSeg: params.has('gpuseg'),
     onProgress: (p) => {
       if (!state.running) setProgress(0.1 + 0.85 * p.face, `Summoning Charmcaster… ${Math.round(p.face * 100)}%`);
       else if (p.segState === 'loading') setStatus(`Loading outfit magic… ${Math.round(p.seg * 100)}%`);

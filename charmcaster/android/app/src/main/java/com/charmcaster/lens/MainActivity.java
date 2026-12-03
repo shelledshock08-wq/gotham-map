@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.view.ViewGroup;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -21,11 +22,15 @@ import androidx.webkit.WebViewAssetLoader;
 public class MainActivity extends Activity {
 
     private WebView web;
-    // ?local makes the lens load the MediaPipe runtime + models bundled in the APK assets,
-    // so it launches instantly and works fully offline (no CDN download on first run).
-    // &debug shows the perf line; &cpu forces the CPU path (the phone's GPU delegate may be
-    // crashing the WebView renderer). Both are a temporary diagnostic while we tune mobile speed.
+
+    // ?local loads the MediaPipe runtime + models bundled in the APK (instant, offline).
+    // &debug shows the perf line. Face + pose run on the GPU; the segmenter is pinned to the
+    // CPU in JS because its GPU delegate crashes the WebView renderer on some Androids.
     private static final String URL =
+        "https://appassets.androidplatform.net/assets/charmcaster/index.html?local&debug";
+    // If the renderer crashes anyway, reload everything on the CPU so the app recovers (slower)
+    // instead of freezing.
+    private static final String SAFE_URL =
         "https://appassets.androidplatform.net/assets/charmcaster/index.html?local&cpu&debug";
 
     @Override
@@ -43,27 +48,45 @@ public class MainActivity extends Activity {
             requestPermissions(perms, 1);
         }
 
-        final WebViewAssetLoader loader = new WebViewAssetLoader.Builder()
+        buildWebView(URL);
+    }
+
+    private void buildWebView(String url) {
+        final WebViewAssetLoader assetLoader = new WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
             .build();
 
-        web = new WebView(this);
-        web.setLayoutParams(new ViewGroup.LayoutParams(
+        final WebView w = new WebView(this);
+        w.setLayoutParams(new ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        WebSettings s = web.getSettings();
+        WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
 
-        web.setWebViewClient(new WebViewClient() {
+        w.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return loader.shouldInterceptRequest(request.getUrl());
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // The renderer process died (most likely a GPU-delegate crash). The dead WebView
+                // can't be reused, so tear it down and rebuild in CPU-safe mode.
+                if (web != null) {
+                    ViewGroup parent = (ViewGroup) web.getParent();
+                    if (parent != null) parent.removeView(web);
+                    web.destroy();
+                    web = null;
+                }
+                buildWebView(SAFE_URL);
+                return true;
             }
         });
 
-        web.setWebChromeClient(new WebChromeClient() {
+        w.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
                 runOnUiThread(new Runnable() {
@@ -75,8 +98,9 @@ public class MainActivity extends Activity {
             }
         });
 
-        setContentView(web);
-        web.loadUrl(URL);
+        web = w;
+        setContentView(w);
+        w.loadUrl(url);
     }
 
     @Override

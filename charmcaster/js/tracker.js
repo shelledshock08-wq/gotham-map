@@ -109,9 +109,13 @@ async function fetchBytes(url, onBytes, approx) {
 }
 
 export class Tracker {
-  constructor({ local = false, cpu = false, onProgress = () => {} } = {}) {
+  constructor({ local = false, cpu = false, gpuSeg = false, onProgress = () => {} } = {}) {
     this.src = local ? SOURCES.local : SOURCES.cdn;
     this.forceCpu = cpu;
+    // On mobile the segmenter's GPU delegate is the one that crashes the WebView renderer
+    // (a known Android bug with selfie-multiclass), so it runs on CPU while face+pose stay on
+    // the GPU for a smooth head. ?gpuseg overrides this to test the GPU path.
+    this.segCpu = MOBILE && !gpuSeg && !cpu;
     this.onProgress = onProgress;
     this.progress = { face: [0, APPROX_BYTES.face], seg: [0, APPROX_BYTES.seg], pose: [0, APPROX_BYTES.pose] };
     this.face = null;
@@ -242,7 +246,8 @@ export class Tracker {
   }
 
   async createTask(Cls, options, kind, fileset = this.fileset) {
-    const delegates = this.forceCpu ? ['CPU'] : ['GPU', 'CPU'];
+    const cpuOnly = this.forceCpu || (kind === 'seg' && this.segCpu);
+    const delegates = cpuOnly ? ['CPU'] : ['GPU', 'CPU'];
     let lastErr;
     for (const delegate of delegates) {
       try {
@@ -386,7 +391,8 @@ export class Tracker {
         const ms = performance.now() - t0;
         this.segMs = this.segMs ? this.segMs * 0.9 + ms * 0.1 : ms;
         // On slow devices segment every other frame; the mask is smoothed anyway.
-        this.segEvery = this.segMs > 42 ? 2 : 1;
+        // CPU seg on mobile is a heavy hitch, so run it rarely; the body mask can lag the face.
+        this.segEvery = this.segCpu ? (this.segMs > 90 ? 6 : 4) : (this.segMs > 42 ? 2 : 1);
       }
     }
     return { maskUpdated };
