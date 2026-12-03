@@ -98,7 +98,12 @@ Leonardo or the Shredder, pastes their key once (kept in `localStorage`: `kunoic
   setup, then the next id in `GEMINI_MODELS` (Google renames these often; `?gmodel=` goes first).
 - Mic: an AudioWorklet (`CAPTURE_WORKLET`, on the audio thread) box-filters down to 16 kHz PCM16 and sends a chunk every 100 ms as `realtimeInput.audio`. ScriptProcessor is only the fallback: on the user's 2-core laptop it ran on the busy main thread and dropped most of a sentence (Leo heard "a sparrow").
 - Setup levels: 2 adds `realtimeInputConfig.automaticActivityDetection` (start HIGH, end LOW, 300 ms prefix, 900 ms silence), 1 adds transcription and compression, 0 is bare. Each model is tried at 2, then 1, then 0.
-- The line under the call bar shows the input transcription (what they heard).
+- The line under the call bar shows the input transcription (what they heard). On the user's laptop (Pentium 4415U,
+  2 cores) it showed random German and Spanish: garbled input. A tone test proved the pipeline itself is clean
+  (440 and 1000 Hz arrive exact at 16 kHz, no gaps). So during a call the lens drops to 12 fps (`?callfps=`), and the
+  call's AudioContext uses `latencyHint: 'playback'`. The sheet also has a language choice (`kunoichi.callLang`:
+  sent as `speechConfig.languageCode` at setup level 3, plus a persona rule to treat other-language or nonsense
+  transcripts as a bad line) and a "Test mic" button (3 s record and playback).
 - Their voice: `serverContent.modelTurn.parts[].inlineData` (24 kHz PCM16) is scheduled back to back
   in Web Audio. `interrupted` stops it straight away. Notes to the model are sent as user turns in
   round brackets (the persona says those are stage notes).

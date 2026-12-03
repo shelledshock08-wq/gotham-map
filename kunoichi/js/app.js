@@ -8,7 +8,7 @@ import { fitSimilarity } from './geom.js';
 import { RIGID } from './canonical.js';
 import { Capture } from './capture.js';
 import { Voice, micConstraint } from './voice.js';
-import { Call, getKey, setKey, getModel, setModel, getProvider, setProvider } from './calls.js';
+import { Call, getKey, setKey, getModel, setModel, getProvider, setProvider, getLang, setLang } from './calls.js';
 
 // A WebView freezes silently on an uncaught error. Surface it on screen so a crash is readable
 // (and reportable) instead of a mystery freeze. Harmless when nothing goes wrong.
@@ -123,7 +123,7 @@ const voice = new Voice();
 // ---------- calls with Leonardo and the Shredder (calls.js) ----------
 const cs = {
   btn: $('callbtn'), sheet: $('callsheet'), key: $('cs-key'), model: $('cs-model'), close: $('cs-close'),
-  via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'), mic: $('cs-mic'), level: $('cs-level'), heard: $('callheard'),
+  via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'), mic: $('cs-mic'), level: $('cs-level'), lang: $('cs-lang'), test: $('cs-test'), heard: $('callheard'),
   bar: $('callbar'), dot: $('cb-dot'), who: $('cb-who'), st: $('cb-st'), mute: $('cb-mute'), end: $('cb-end'),
 };
 const call = new Call({
@@ -137,6 +137,7 @@ const call = new Call({
   },
   onState: (s) => {
     cs.bar.hidden = !s.active;
+    inCall = !!s.active;
     if (!s.active) cs.heard.hidden = true;
     cs.btn.classList.toggle('live', s.active);
     if (s.note) toast(s.note, 2200);
@@ -204,6 +205,24 @@ async function startMeter() {
     cs.fine.textContent = 'The microphone is blocked. Windows: Settings → Privacy → Microphone → allow apps and desktop apps to use it.';
   }
 }
+cs.lang.addEventListener('change', () => setLang(cs.lang.value));
+// record 3 s from the chosen mic and play it back: you hear exactly what the call sends
+cs.test.addEventListener('click', () => {
+  if (!meter || !window.MediaRecorder) { toast('Microphone not ready', 1500); return; }
+  const rec = new MediaRecorder(meter.stream);
+  const parts = [];
+  rec.ondataavailable = (e) => parts.push(e.data);
+  rec.onstop = () => {
+    const a = new Audio(URL.createObjectURL(new Blob(parts, { type: rec.mimeType })));
+    cs.test.textContent = 'Playing…';
+    a.onended = () => { cs.test.textContent = 'Test mic'; };
+    a.play().catch(() => { cs.test.textContent = 'Test mic'; });
+  };
+  rec.start();
+  cs.test.textContent = 'Speak… 3';
+  let n = 3;
+  const iv = setInterval(() => { n--; if (n > 0) cs.test.textContent = 'Speak… ' + n; else { clearInterval(iv); rec.stop(); } }, 1000);
+});
 cs.mic.addEventListener('change', () => {
   try { if (cs.mic.value) localStorage.setItem('kunoichi.micId', cs.mic.value); else localStorage.removeItem('kunoichi.micId'); } catch {}
   startMeter();
@@ -211,6 +230,7 @@ cs.mic.addEventListener('change', () => {
 function openCalls() {
   if (call.active) return;
   cs.model.value = getModel();
+  cs.lang.value = getLang();
   showVia(getProvider());
   cs.sheet.hidden = false;
   startMeter();
@@ -219,6 +239,7 @@ cs.via.addEventListener('change', () => { setKey(cs.key.value, getProvider()); s
 function closeCalls() { cs.sheet.hidden = true; stopMeter(); }
 function placeCall(who) {
   setProvider(cs.via.value);
+  setLang(cs.lang.value);
   setKey(cs.key.value);
   setModel(cs.model.value);
   if (!getKey()) { toast(cs.via.value === 'gemini' ? 'Paste your free Gemini key first' : 'Paste your OpenAI API key first', 2200); cs.key.focus(); return; }
@@ -479,6 +500,10 @@ async function flipCamera() {
 // ---------- frame loop ----------
 // One callback chain at a time; starting a new one retires the old.
 let loopId = 0;
+// During a call the lens backs off (default 12 fps, ?callfps=, 0 = no cap) so a weak 2-core laptop
+// has CPU left for the audio; otherwise the mic capture stutters and they hear gibberish.
+const CALL_FPS = (() => { const f = parseFloat(params.get('callfps')); return isNaN(f) ? 12 : f; })();
+let inCall = false, lastLensAt = 0;
 function loop() {
   const id = ++loopId;
   const v = state.source;
@@ -486,7 +511,8 @@ function loop() {
   const next = () => (perFrame ? v.requestVideoFrameCallback(cb) : requestAnimationFrame(cb));
   const cb = (now) => {
     if (id !== loopId) return;
-    frame(now);
+    const t = performance.now();
+    if (!inCall || !CALL_FPS || t - lastLensAt >= 1000 / CALL_FPS - 4) { lastLensAt = t; frame(now); }
     next();
   };
   next();

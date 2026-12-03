@@ -18,7 +18,8 @@ const GEMINI_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generati
 // accepts the setup. ?gmodel= puts a model of your choice first.
 const GEMINI_MODELS = ['gemini-3.8-live', 'gemini-3.1-flash-live-preview',
   'gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-2.5-flash-native-audio-preview-09-2025', 'gemini-live-2.5-flash-preview'];
-const STORE = { provider: 'kunoichi.callProvider', openai: 'kunoichi.openaiKey', gemini: 'kunoichi.geminiKey', model: 'kunoichi.rtModel' };
+export const LANGS = { 'en-US': 'English', 'uk-UA': 'Ukrainian', 'ru-RU': 'Russian' };
+const STORE = { lang: 'kunoichi.callLang', provider: 'kunoichi.callProvider', openai: 'kunoichi.openaiKey', gemini: 'kunoichi.geminiKey', model: 'kunoichi.rtModel' };
 export const MODELS = { full: 'gpt-realtime', mini: 'gpt-realtime-mini' };
 
 const RULES = `
@@ -110,6 +111,13 @@ export function getProvider() { return ls.get(STORE.provider, 'gemini'); }
 export function setProvider(p) { ls.set(STORE.provider, p); }
 export function getKey(provider = getProvider()) { return ls.get(STORE[provider]); }
 export function setKey(k, provider = getProvider()) { ls.set(STORE[provider], (k || '').trim()); }
+export function getLang() { const l = ls.get(STORE.lang, 'en-US'); return LANGS[l] ? l : 'en-US'; }
+export function setLang(l) { ls.set(STORE.lang, l); }
+function langRule(code) {
+  const name = LANGS[code];
+  return `\nLanguage: Karai speaks ${name} on this call. Always speak ${name}. The line is bad: if what you heard looks like` +
+    ` another language, a strange phrase or nonsense, you misheard her. Don't answer it; say you didn't catch that, in character, in ${name}.`;
+}
 export function getModel() { return ls.get(STORE.model, MODELS.full); }
 export function setModel(m) { ls.set(STORE.model, m); }
 
@@ -198,7 +206,7 @@ export class Call {
     this.who = who; this.whoKey = whoKey;
     this.active = true; this.phase = 'ringing'; this.speaking = false; this.userTalking = false;
     this.muted = false; this.started = 0; this.nudges = 0; this.responding = false; this.heardYou = ''; this.heardYouAt = 0;
-    this.lastQuiet = performance.now(); this.lastVoice = 0; this.provider = provider;
+    this.lastQuiet = performance.now(); this.lastVoice = 0; this.provider = provider; this.lang = p.get('calllang') || getLang();
     this.quietGap = parseFloat(p.get('callgap')) || 6;   // seconds of silence before they fill it
     this.maxNudges = 5;
     // Gemini audio sessions are capped at about 15 minutes by Google, so it wraps up before that
@@ -206,7 +214,8 @@ export class Call {
     this._emit();
 
     const AC = window.AudioContext || window.webkitAudioContext;
-    this.ctx = new AC();
+    // bigger audio buffers: a little more delay, far fewer dropouts when the CPU is pegged
+    try { this.ctx = new AC({ latencyHint: 'playback' }); } catch { this.ctx = new AC(); }
     await this.ctx.resume().catch(() => {});
     this.stopRing = ringback(this.ctx);
 
@@ -221,7 +230,7 @@ export class Call {
         body: JSON.stringify({
           session: {
             type: 'realtime', model,
-            instructions: who.persona + '\n' + RULES,
+            instructions: who.persona + '\n' + RULES + langRule(this.lang),
             audio: {
               input: { turn_detection: { type: 'semantic_vad', eagerness: 'high' } },
               output: { voice: voiceName },
@@ -272,10 +281,10 @@ export class Call {
   async _startGemini(key, who, p) {
     const models = [...new Set([p.get('gmodel'), ...GEMINI_MODELS].filter(Boolean))];
     const voiceName = p.get(this.whoKey + 'gvoice') || who.gvoice;
-    const system = who.persona + '\n' + RULES;
+    const system = who.persona + '\n' + RULES + langRule(this.lang);
     // richest setup first; if Google rejects a field, the same model with less, then the next model
     const tries = [];
-    for (const m of models) { tries.push([m, 2]); tries.push([m, 1]); tries.push([m, 0]); }
+    for (const m of models) for (const lvl of [3, 2, 1, 0]) tries.push([m, lvl]);
     let lastErr = 'no model accepted the call';
     for (const [model, full] of tries) {
       if (!this.active) return;
@@ -348,6 +357,7 @@ export class Call {
           setup.outputAudioTranscription = {};
           setup.contextWindowCompression = { slidingWindow: {} };
         }
+        if (full >= 3) setup.generationConfig.speechConfig.languageCode = this.lang;  // listen for her language, don't guess
         if (full >= 2) {
           // catch the start of speech eagerly and wait longer before deciding she's finished,
           // so a whole sentence from a quiet laptop mic isn't cut into fragments
