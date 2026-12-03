@@ -194,7 +194,7 @@ and synchronous seen/felt touch on the face (the enfacement illusion, Tsakiris 2
 The user asked for calls that are never vague, use explicit language, bring their own topics and are
 always proactive. `RULES` now say: be concrete (names, places, times, numbers), no hedging, you bring
 the topics, every turn ends on something she has to answer, invent the story; swearing, threats and
-violence said plainly. Sexual content still stays implied. Each caller has an `agenda` of 8 situations
+violence said plainly. v11: the user mocked "implied" sex as vague mumbling ("you're doing SOMETHING"). The rule is now no sex talk and no innuendo at all: Leonardo is a teenager in the show and the Shredder raised her as her father, so no sexual content with either; tension is said in plain words, and a sexual turn is shut down in one clear in-character line. Gemini's own policy also bans sexually explicit output. Each caller has an `agenda` of 8 situations
 in my own words; `pickAgenda` shuffles 4 into the system prompt per call. The opening goes to item 1,
 and each silence nudge (`_tick`, now after 4.5 s by default) points at the next item, then at inventing
 a new development.
