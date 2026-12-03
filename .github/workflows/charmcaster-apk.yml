@@ -1,0 +1,66 @@
+name: Charmcaster Lens (Android APK)
+
+on:
+  push:
+    paths:
+      - 'charmcaster/**'
+      - '.github/workflows/charmcaster-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Fetch MediaPipe runtime + models (bundled for offline)
+        run: node charmcaster/desktop/fetch-assets.mjs
+
+      - name: Stage the lens into the app assets
+        run: |
+          APP=charmcaster/android/app/src/main
+          mkdir -p "$APP/assets/charmcaster" "$APP/res/drawable"
+          cp -r charmcaster/index.html charmcaster/js charmcaster/sw.js \
+                charmcaster/manifest.webmanifest charmcaster/icons charmcaster/vendor \
+                "$APP/assets/charmcaster/"
+          cp charmcaster/icons/icon-512.png "$APP/res/drawable/ic_launcher.png"
+
+      - name: Build debug APK
+        working-directory: charmcaster/android
+        run: gradle --no-daemon assembleDebug
+
+      - name: Rename APK
+        run: cp charmcaster/android/app/build/outputs/apk/debug/app-debug.apk CharmcasterLens.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CharmcasterLens-apk
+          path: CharmcasterLens.apk
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload charmcaster-latest CharmcasterLens.apk --clobber --repo "$GITHUB_REPOSITORY" \
+            || gh release create charmcaster-latest CharmcasterLens.apk --repo "$GITHUB_REPOSITORY" \
+                 --title "Charmcaster Lens" --notes "Windows installer (.exe) and Android app (.apk)."
