@@ -120,6 +120,13 @@ export class Jungle {
   }
 }
 
+// the microphone picked in the call sheet (calls.js), shared with the voice changer
+export function micConstraint() {
+  let id = '';
+  try { id = localStorage.getItem('kunoichi.micId') || ''; } catch {}
+  return id ? { deviceId: { exact: id } } : {};
+}
+
 export class Voice {
   constructor() {
     this.on = false;
@@ -138,7 +145,7 @@ export class Voice {
     const ctx = new AC();
     this.ctx = ctx;
     this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
+      audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, ...micConstraint() },
     });
     const params = new URLSearchParams(location.search);
     const pitch = parseFloat(params.get('vp')) || 0.36;  // feminine lift, kept low and cool for Karai

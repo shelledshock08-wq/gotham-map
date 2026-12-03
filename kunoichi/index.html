@@ -139,6 +139,8 @@
     background: rgba(0, 0, 0, .35); color: var(--paper); font: inherit; font-size: 14px;
   }
   .sheet select[hidden] { display: none; }
+  .meter { height: 6px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: -4px; }
+  .meter i { display: block; height: 100%; width: 0; background: #4cd07d; transition: width .08s; }
   .sheet a { color: var(--paper); }
   .sheet .fine { font-size: 11px; opacity: .6; line-height: 1.4; margin: 0; }
   .sheet .close { align-self: center; padding: 8px 26px; border-radius: 99px; border: 0; background: rgba(255,255,255,.12); color: #fff; font: inherit; font-weight: 700; }
@@ -247,6 +249,9 @@
       <option value="gpt-realtime">Best voice (gpt-realtime)</option>
       <option value="gpt-realtime-mini">Cheaper (gpt-realtime-mini)</option>
     </select>
+    <label for="cs-mic">Microphone</label>
+    <select id="cs-mic"><option value="">Windows default</option></select>
+    <div class="meter"><i id="cs-level"></i></div>
     <p class="fine" id="cs-fine"></p>
     <button class="close" id="cs-close">Close</button>
   </div>

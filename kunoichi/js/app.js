@@ -7,7 +7,7 @@ import { Body, bodyFrame } from './body.js';
 import { fitSimilarity } from './geom.js';
 import { RIGID } from './canonical.js';
 import { Capture } from './capture.js';
-import { Voice } from './voice.js';
+import { Voice, micConstraint } from './voice.js';
 import { Call, getKey, setKey, getModel, setModel, getProvider, setProvider } from './calls.js';
 
 // A WebView freezes silently on an uncaught error. Surface it on screen so a crash is readable
@@ -123,14 +123,14 @@ const voice = new Voice();
 // ---------- calls with Leonardo and the Shredder (calls.js) ----------
 const cs = {
   btn: $('callbtn'), sheet: $('callsheet'), key: $('cs-key'), model: $('cs-model'), close: $('cs-close'),
-  via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'),
+  via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'), mic: $('cs-mic'), level: $('cs-level'),
   bar: $('callbar'), dot: $('cb-dot'), who: $('cb-who'), st: $('cb-st'), mute: $('cb-mute'), end: $('cb-end'),
 };
 const call = new Call({
   // with the voice changer on they hear Karai's voice; otherwise a plain echo-cancelled mic
   getMic: async () => {
     if (voice.on && voice.outStream) return voice.outStream;
-    const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...micConstraint() } });
     m._ownedByCall = true;
     return m;
   },
@@ -166,14 +166,53 @@ function showVia(v) {
   cs.fine.innerHTML = VIA_TEXT[v][2] + ' Headphones stop them hearing themselves. With the voice changer on (V) they hear Karai\'s voice. If you go quiet, they keep talking.';
   cs.model.hidden = v !== 'openai';
 }
+// microphone picker + live level, so you can see the app hears you before calling
+let meter = null;
+function stopMeter() {
+  if (!meter) return;
+  cancelAnimationFrame(meter.raf); meter.stream.getTracks().forEach((t) => t.stop()); meter.ctx.close().catch(() => {});
+  meter = null; cs.level.style.width = '0';
+}
+async function startMeter() {
+  stopMeter();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, ...micConstraint() } });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const an = ctx.createAnalyser(); an.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    meter = { stream, ctx, raf: 0 };
+    const tick = () => {
+      an.getFloatTimeDomainData(buf);
+      let sum = 0; for (const v of buf) sum += v * v;
+      cs.level.style.width = Math.min(100, Math.sqrt(sum / buf.length) * 900) + '%';
+      meter.raf = requestAnimationFrame(tick);
+    };
+    tick();
+    // device names only show once the mic has been allowed, so list them now
+    const saved = (() => { try { return localStorage.getItem('kunoichi.micId') || ''; } catch { return ''; } })();
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId !== 'default' && d.deviceId !== 'communications');
+    cs.mic.innerHTML = '<option value="">Windows default</option>' +
+      devs.map((d, i) => `<option value="${d.deviceId}">${(d.label || 'Microphone ' + (i + 1)).replace(/</g, '')}</option>`).join('');
+    cs.mic.value = devs.some((d) => d.deviceId === saved) ? saved : '';
+  } catch (err) {
+    console.warn('[call] mic', err);
+    cs.fine.textContent = 'The microphone is blocked. Windows: Settings → Privacy → Microphone → allow apps and desktop apps to use it.';
+  }
+}
+cs.mic.addEventListener('change', () => {
+  try { if (cs.mic.value) localStorage.setItem('kunoichi.micId', cs.mic.value); else localStorage.removeItem('kunoichi.micId'); } catch {}
+  startMeter();
+});
 function openCalls() {
   if (call.active) return;
   cs.model.value = getModel();
   showVia(getProvider());
   cs.sheet.hidden = false;
+  startMeter();
 }
 cs.via.addEventListener('change', () => { setKey(cs.key.value, getProvider()); setProvider(cs.via.value); showVia(cs.via.value); });
-function closeCalls() { cs.sheet.hidden = true; }
+function closeCalls() { cs.sheet.hidden = true; stopMeter(); }
 function placeCall(who) {
   setProvider(cs.via.value);
   setKey(cs.key.value);
