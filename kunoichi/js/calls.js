@@ -1,17 +1,24 @@
 // Phone calls with Leonardo and the Shredder: live voice conversation, both ways, like
-// Sesame's Maya/Miles demo. Audio goes straight from the device to the OpenAI Realtime API over
-// WebRTC (speech in, speech out, its own turn detection, interruptions). The user's own key is
-// used and kept only in this device's localStorage. No server of ours is involved.
+// Sesame's Maya/Miles demo. Two providers, both speech-in/speech-out with their own turn
+// detection and interruptions, both called straight from the device with the user's own key
+// (kept only in this device's localStorage; no server of ours is involved):
+//   gemini  FREE: Google's Gemini Live API on the AI Studio free tier, over a WebSocket.
+//           16 kHz PCM up, 24 kHz PCM down, played through Web Audio.
+//   openai  paid: OpenAI Realtime over WebRTC.
 //
-// "Fills the silence": when nobody has spoken for a few seconds the caller is nudged (a system
-// message plus response.create) to keep the conversation going in character. After several
+// "Fills the silence": when nobody has spoken for a few seconds the caller is nudged (a note
+// asking them to keep it going) to keep the conversation going in character. After several
 // nudges with no answer they hang up.
 
 import { Jungle } from './voice.js';
 
 const API = 'https://api.openai.com/v1/realtime';
-const KEY_STORE = 'kunoichi.openaiKey';
-const MODEL_STORE = 'kunoichi.rtModel';
+const GEMINI_WS = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+// Google renames Live models often and the sources disagree, so try these in order until one
+// accepts the setup. ?gmodel= puts a model of your choice first.
+const GEMINI_MODELS = ['gemini-3.8-live', 'gemini-3.1-flash-live-preview',
+  'gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-2.5-flash-native-audio-preview-09-2025', 'gemini-live-2.5-flash-preview'];
+const STORE = { provider: 'kunoichi.callProvider', openai: 'kunoichi.openaiKey', gemini: 'kunoichi.geminiKey', model: 'kunoichi.rtModel' };
 export const MODELS = { full: 'gpt-realtime', mini: 'gpt-realtime-mini' };
 
 const RULES = `
@@ -28,7 +35,7 @@ How to talk:
 export const CALLERS = {
   leo: {
     name: 'Leonardo',
-    voice: 'verse',
+    voice: 'verse', gvoice: 'Puck',
     accent: '#3a7bd5',
     effect: null,
     persona: `You are Leonardo: the eldest and the leader of four teenage mutant turtle brothers living in the sewers of New York,
@@ -41,7 +48,7 @@ genius, the goofball) and sometimes mention what they're up to. It's night; you'
   },
   shredder: {
     name: 'The Shredder',
-    voice: 'ash',
+    voice: 'ash', gvoice: 'Charon',
     accent: '#b8222f',
     effect: 'helmet',
     persona: `You are the Shredder, Oroku Saki: master of the Foot Clan, armoured, scarred, ruthless and utterly controlled. Karai is
@@ -53,10 +60,34 @@ like pride or possessive affection shows, then you shut it down. You refer to yo
   },
 };
 
-export function getKey() { try { return localStorage.getItem(KEY_STORE) || ''; } catch { return ''; } }
-export function setKey(k) { try { if (k) localStorage.setItem(KEY_STORE, k.trim()); else localStorage.removeItem(KEY_STORE); } catch {} }
-export function getModel() { try { return localStorage.getItem(MODEL_STORE) || MODELS.full; } catch { return MODELS.full; } }
-export function setModel(m) { try { localStorage.setItem(MODEL_STORE, m); } catch {} }
+const ls = {
+  get(k, d = '') { try { return localStorage.getItem(k) || d; } catch { return d; } },
+  set(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch {} },
+};
+export function getProvider() { return ls.get(STORE.provider, 'gemini'); }
+export function setProvider(p) { ls.set(STORE.provider, p); }
+export function getKey(provider = getProvider()) { return ls.get(STORE[provider]); }
+export function setKey(k, provider = getProvider()) { ls.set(STORE[provider], (k || '').trim()); }
+export function getModel() { return ls.get(STORE.model, MODELS.full); }
+export function setModel(m) { ls.set(STORE.model, m); }
+
+// base64 <-> PCM16
+function b64FromInt16(i16) {
+  const u8 = new Uint8Array(i16.buffer, i16.byteOffset, i16.byteLength);
+  let s = '';
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function f32FromB64(b64) {
+  const bin = atob(b64);
+  const n = bin.length >> 1, out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
+    if (v & 0x8000) v -= 0x10000;
+    out[i] = v / 32768;
+  }
+  return out;
+}
 
 // A ringback tone while the call connects (two-tone, like a phone).
 function ringback(ctx) {
@@ -80,12 +111,12 @@ function impulse(ctx, dur, decay) {
   return buf;
 }
 
-// The caller's audio, through Web Audio. 'helmet' = pitched down, darker, a metal-mask resonance.
-function playRemote(ctx, stream, effect) {
-  const src = ctx.createMediaStreamSource(stream);
+// Where the caller's audio goes, through Web Audio. Returns the node to connect into.
+// 'helmet' = pitched down, darker, a metal-mask resonance.
+function makeOut(ctx, effect) {
   const out = ctx.createGain();
   out.connect(ctx.destination);
-  if (effect !== 'helmet') { src.connect(out); return { out, nodes: [src] }; }
+  if (effect !== 'helmet') return out;
   const pitch = new Jungle(ctx); pitch.setPitchOffset(-0.16);
   const lo = ctx.createBiquadFilter(); lo.type = 'lowpass'; lo.frequency.value = 5200;
   const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 170; body.Q.value = 0.9; body.gain.value = 5;
@@ -93,9 +124,9 @@ function playRemote(ctx, stream, effect) {
   const conv = ctx.createConvolver(); conv.buffer = impulse(ctx, 0.09, 1.5);
   const wet = ctx.createGain(); wet.gain.value = 0.35;
   const gain = ctx.createGain(); gain.gain.value = 1.5;
-  src.connect(pitch.input); pitch.output.connect(lo); lo.connect(body); body.connect(mask); mask.connect(gain);
+  pitch.output.connect(lo); lo.connect(body); body.connect(mask); mask.connect(gain);
   gain.connect(out); gain.connect(conv); conv.connect(wet); wet.connect(out);
-  return { out, nodes: [src] };
+  return pitch.input;
 }
 
 export class Call {
@@ -115,7 +146,8 @@ export class Call {
 
   async start(whoKey) {
     if (this.active) this.hangup('');
-    const key = getKey();
+    const provider = new URLSearchParams(location.search).get('callvia') || getProvider();
+    const key = getKey(provider);
     if (!key) throw new Error('nokey');
     const who = CALLERS[whoKey];
     if (!who) throw new Error('nocaller');
@@ -123,10 +155,11 @@ export class Call {
     this.who = who; this.whoKey = whoKey;
     this.active = true; this.phase = 'ringing'; this.speaking = false; this.userTalking = false;
     this.muted = false; this.started = 0; this.nudges = 0; this.responding = false;
-    this.lastQuiet = performance.now();
+    this.lastQuiet = performance.now(); this.lastVoice = 0; this.provider = provider;
     this.quietGap = parseFloat(p.get('callgap')) || 6;   // seconds of silence before they fill it
     this.maxNudges = 5;
-    this.maxMinutes = parseFloat(p.get('callmax')) || 20;
+    // Gemini audio sessions are capped at about 15 minutes by Google, so it wraps up before that
+    this.maxMinutes = parseFloat(p.get('callmax')) || (provider === 'gemini' ? 13 : 20);
     this._emit();
 
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -135,6 +168,7 @@ export class Call {
     this.stopRing = ringback(this.ctx);
 
     try {
+      if (provider === 'gemini') { await this._startGemini(key, who, p); return; }
       // 1. a short-lived client secret for this call, with the caller's persona and voice baked in
       const model = p.get('rtmodel') || getModel();
       const voiceName = p.get(whoKey + 'voice') || who.voice;
@@ -165,7 +199,7 @@ export class Call {
         // Chrome only plays a remote WebRTC stream into Web Audio if an element also holds it
         const el = new Audio(); el.muted = true; el.srcObject = e.streams[0]; el.play().catch(() => {});
         this.sink = el;
-        this.remote = playRemote(this.ctx, e.streams[0], who.effect);
+        this.ctx.createMediaStreamSource(e.streams[0]).connect(makeOut(this.ctx, who.effect));
       };
       this.mic = await this.getMic();
       this.micTrack = this.mic.getAudioTracks()[0];
@@ -191,9 +225,147 @@ export class Call {
     }
   }
 
+  // ---------- Gemini Live (free tier) ----------
+  async _startGemini(key, who, p) {
+    const models = [...new Set([p.get('gmodel'), ...GEMINI_MODELS].filter(Boolean))];
+    const voiceName = p.get(this.whoKey + 'gvoice') || who.gvoice;
+    const system = who.persona + '\n' + RULES;
+    // full setup first; if Google rejects it, the same model with a bare setup, then the next model
+    const tries = [];
+    for (const m of models) { tries.push([m, true]); tries.push([m, false]); }
+    let lastErr = 'no model accepted the call';
+    for (const [model, full] of tries) {
+      if (!this.active) return;
+      try { await this._geminiConnect(key, model, voiceName, system, full); this.gmodel = model; break; } catch (err) {
+        lastErr = err.message || String(err);
+        console.warn('[call] gemini', model, full ? 'full' : 'bare', lastErr);
+        if (/api key|API_KEY|permission|PERMISSION_DENIED|quota|RESOURCE_EXHAUSTED|location|region/i.test(lastErr)) break;
+      }
+    }
+    if (!this.ws) throw new Error('gemini: ' + lastErr.slice(0, 160));
+    if (!this.active) return;
+
+    // the caller's voice: 24 kHz PCM chunks scheduled back to back
+    this.outIn = makeOut(this.ctx, who.effect);
+    this.playhead = 0; this.playing = new Set();
+    // our voice up: 16 kHz PCM16, ~100 ms chunks
+    this.mic = await this.getMic();
+    this.micTrack = this.mic.getAudioTracks()[0];
+    const src = this.ctx.createMediaStreamSource(this.mic);
+    const proc = this.ctx.createScriptProcessor(2048, 1, 1);
+    const mute = this.ctx.createGain(); mute.gain.value = 0;
+    const ratio = this.ctx.sampleRate / 16000;
+    let pend = [], pendN = 0;
+    proc.onaudioprocess = (e) => {
+      if (!this.ws || this.ws.readyState !== 1) return;
+      const x = e.inputBuffer.getChannelData(0);
+      let sum = 0;
+      for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
+      if (!this.muted && Math.sqrt(sum / x.length) > 0.018) this.lastVoice = performance.now();
+      const n = Math.floor(x.length / ratio), o = new Int16Array(n);
+      for (let i = 0; i < n; i++) {
+        const a = i * ratio, j = Math.floor(a), f = a - j;
+        const v = this.muted ? 0 : (x[j] * (1 - f) + (x[Math.min(j + 1, x.length - 1)] * f));
+        o[i] = Math.max(-1, Math.min(1, v)) * 32767;
+      }
+      pend.push(o); pendN += n;
+      if (pendN >= 1600) {
+        const all = new Int16Array(pendN); let k = 0;
+        for (const c of pend) { all.set(c, k); k += c.length; }
+        pend = []; pendN = 0;
+        this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64FromInt16(all), mimeType: 'audio/pcm;rate=16000' } } }));
+      }
+    };
+    src.connect(proc); proc.connect(mute); mute.connect(this.ctx.destination);
+    this.micNodes = [src, proc, mute];
+    this._connected();
+  }
+
+  _geminiConnect(key, model, voiceName, system, full) {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`${GEMINI_WS}?key=${encodeURIComponent(key)}`);
+      let ready = false;
+      const fail = (why) => { if (!ready) { try { ws.close(); } catch {} reject(new Error(why)); } };
+      const t = setTimeout(() => fail('timeout'), 15000);
+      ws.onopen = () => {
+        const setup = {
+          model: 'models/' + model,
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
+          systemInstruction: { parts: [{ text: system }] },
+        };
+        if (full) {
+          setup.inputAudioTranscription = {};
+          setup.contextWindowCompression = { slidingWindow: {} };
+        }
+        ws.send(JSON.stringify({ setup }));
+      };
+      ws.onmessage = async (e) => {
+        let msg;
+        try { msg = JSON.parse(typeof e.data === 'string' ? e.data : await e.data.text()); } catch { return; }
+        if (!ready) {
+          if (msg.setupComplete) { ready = true; clearTimeout(t); this.ws = ws; resolve(); }
+          return;
+        }
+        this._gemini(msg);
+      };
+      ws.onerror = () => fail('socket error');
+      ws.onclose = (e) => {
+        clearTimeout(t);
+        if (!ready) { reject(new Error(`closed ${e.code} ${e.reason || ''}`.trim())); return; }
+        if (this.ws === ws && this.active) this.hangup(e.code === 1000 ? `${this.who.name} hung up` : `Call dropped${e.reason ? ': ' + e.reason.slice(0, 80) : ''}`);
+      };
+    });
+  }
+
+  _gemini(msg) {
+    const sc = msg.serverContent;
+    if (msg.goAway) { this._say('The line is about to cut out. Say a quick goodbye in character.'); return; }
+    if (!sc) return;
+    if (sc.interrupted) { this._flush(); this.responding = false; }
+    if (sc.inputTranscription && sc.inputTranscription.text) { this.lastVoice = performance.now(); this.nudges = 0; }
+    const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
+    for (const part of parts) {
+      const d = part.inlineData;
+      if (d && d.data && /audio/.test(d.mimeType || 'audio')) {
+        this.responding = true;
+        this._play(d.data, +(/rate=(\d+)/.exec(d.mimeType || '') || [0, 24000])[1]);
+      }
+    }
+    if (sc.turnComplete || sc.generationComplete) { this.responding = false; this.lastQuiet = performance.now(); }
+  }
+
+  _play(b64, rate) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const f = f32FromB64(b64);
+    if (!f.length) return;
+    const buf = ctx.createBuffer(1, f.length, rate);
+    buf.copyToChannel(f, 0);
+    const node = ctx.createBufferSource();
+    node.buffer = buf; node.connect(this.outIn);
+    const at = Math.max(ctx.currentTime + 0.06, this.playhead);
+    node.start(at);
+    this.playhead = at + buf.duration;
+    this.playing.add(node);
+    node.onended = () => this.playing && this.playing.delete(node);
+  }
+
+  _flush() {
+    if (this.playing) for (const n of this.playing) { try { n.stop(); } catch {} }
+    if (this.playing) this.playing.clear();
+    this.playhead = 0;
+  }
+
   _send(obj) { if (this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify(obj)); }
 
   _say(note) {
+    if (this.provider === 'gemini') {
+      if (this.ws && this.ws.readyState === 1) {
+        this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: note.startsWith('(') ? note : `(${note})` }] }], turnComplete: true } }));
+      }
+      this.responding = true;
+      return;
+    }
     this._send({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text: note }] } });
     this._send({ type: 'response.create' });
     this.responding = true;
@@ -234,6 +406,15 @@ export class Call {
   _tick() {
     if (!this.active || this.phase !== 'live') return;
     const now = performance.now();
+    if (this.provider === 'gemini') {
+      const was = this.speaking || this.userTalking;
+      this.speaking = this.playhead > this.ctx.currentTime + 0.02;
+      this.userTalking = now - this.lastVoice < 700;
+      if (this.userTalking) this.nudges = 0;
+      if (was && !this.speaking && !this.userTalking) this.lastQuiet = now;
+      // a reply that never came (or was cut off) shouldn't block the silence timer forever
+      if (this.responding && !this.speaking && now - Math.max(this.lastQuiet, this.lastVoice) > 12000) this.responding = false;
+    }
     if ((now - this.started) / 60000 > this.maxMinutes) {
       this._say('The call has run long. Wrap it up in character in one or two lines and say goodbye.');
       clearInterval(this.timer); this.timer = null;
@@ -270,12 +451,15 @@ export class Call {
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
     if (this.stopRing) { this.stopRing(); this.stopRing = null; }
     try { this.dc && this.dc.close(); } catch {}
+    try { this.ws && this.ws.close(1000); } catch {}
+    this._flush();
+    if (this.micNodes) this.micNodes.forEach((n) => { try { n.disconnect(); } catch {} });
     try { this.pc && this.pc.close(); } catch {}
     // only stop the mic if it is ours (not the voice changer's stream)
     if (this.mic && this.mic._ownedByCall) this.mic.getTracks().forEach((t) => t.stop());
     if (this.sink) { this.sink.srcObject = null; this.sink = null; }
     if (this.ctx) this.ctx.close().catch(() => {});
-    this.pc = this.dc = this.mic = this.micTrack = this.remote = this.ctx = null;
+    this.pc = this.dc = this.ws = this.mic = this.micTrack = this.micNodes = this.outIn = this.ctx = null;
     if (was) this._emit({ note });
   }
 }

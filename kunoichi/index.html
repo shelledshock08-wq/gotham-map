@@ -138,8 +138,8 @@
     width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .2);
     background: rgba(0, 0, 0, .35); color: var(--paper); font: inherit; font-size: 14px;
   }
-  .sheet .row { display: flex; gap: 8px; }
-  .sheet .row > * { flex: 1; }
+  .sheet select[hidden] { display: none; }
+  .sheet a { color: var(--paper); }
   .sheet .fine { font-size: 11px; opacity: .6; line-height: 1.4; margin: 0; }
   .sheet .close { align-self: center; padding: 8px 26px; border-radius: 99px; border: 0; background: rgba(255,255,255,.12); color: #fff; font: inherit; font-weight: 700; }
   #callbar {
@@ -236,16 +236,18 @@
     <h3>Calls</h3>
     <button class="contact" data-who="leo"><span class="av" style="background:#3a7bd5">L</span><span>Leonardo<small>He's been trying to reach you</small></span></button>
     <button class="contact" data-who="shredder"><span class="av" style="background:#b8222f">S</span><span>The Shredder<small>Expecting your report</small></span></button>
-    <label for="cs-key">OpenAI API key (stored only on this device)</label>
-    <input id="cs-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…">
-    <div class="row">
-      <select id="cs-model" aria-label="Voice model">
-        <option value="gpt-realtime">Best voice (gpt-realtime)</option>
-        <option value="gpt-realtime-mini">Cheaper (gpt-realtime-mini)</option>
-      </select>
-    </div>
-    <p class="fine">Live two-way voice through OpenAI Realtime, billed to your key. Headphones stop them hearing themselves.
-      With the voice changer on (V), they hear Karai's voice. If you go quiet, they keep talking.</p>
+    <label for="cs-via">Voice service</label>
+    <select id="cs-via">
+      <option value="gemini">Free: Google Gemini Live (AI Studio key)</option>
+      <option value="openai">Paid: OpenAI Realtime</option>
+    </select>
+    <label for="cs-key" id="cs-key-label">API key (stored only on this device)</label>
+    <input id="cs-key" type="password" autocomplete="off" spellcheck="false">
+    <select id="cs-model" aria-label="OpenAI model">
+      <option value="gpt-realtime">Best voice (gpt-realtime)</option>
+      <option value="gpt-realtime-mini">Cheaper (gpt-realtime-mini)</option>
+    </select>
+    <p class="fine" id="cs-fine"></p>
     <button class="close" id="cs-close">Close</button>
   </div>
 </div>

@@ -26,8 +26,10 @@ CI uploads every build to the release `kunoichi-latest`:
 - **Blade trails:** swing a hand fast and a silver slash follows it.
 - **Voice:** **V** (use headphones). It is lower and cooler than Charmcaster's (`?vp=0.36`).
 - **Calls:** the phone button or **P**. Leonardo or the Shredder calls you, live, two-way voice:
-  you talk, they answer, and if you go quiet they keep the conversation going. It uses your own
-  OpenAI API key (stored only on the device) through OpenAI Realtime, which bills you per use. Wear headphones.
+  you talk, they answer, and if you go quiet they keep the conversation going. **Free** by default:
+  Google's Gemini Live with a free key from https://aistudio.google.com/apikey (free-tier limits,
+  about 13 minutes per call). Or paid: OpenAI Realtime with your OpenAI key. Keys stay on the
+  device. Wear headphones.
   With the voice changer on, they hear Karai's voice.
 - **Backgrounds:** comic, night city, dojo, or off (← / → or swipe).
 

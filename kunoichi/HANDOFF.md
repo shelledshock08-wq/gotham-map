@@ -15,7 +15,7 @@ Read this before touching `kunoichi/`. It records where the project stood on 202
   built by `.github/workflows/kunoichi-apk.yml` and `kunoichi-exe.yml` on any push touching
   `kunoichi/**`.
 - **v4 (this session):** the body reshape (warp) is off by default (`?warp=1` brings it back to
-  test); live voice calls with Leonardo and the Shredder (`js/calls.js`, see Calls below). The head
+  test); live voice calls with Leonardo and the Shredder (`js/calls.js`: free through Gemini Live, or paid through OpenAI Realtime; see Calls below). The head
   drawing in `karai.js` was not changed in v4: I did not keep refining the drawing toward the show's
   look. Known open issues on the head: on a strongly turned head a dark patch of the far hair sheet
   can still show beside the nose; glaring can read as closed eyes; one raised brow, lowered lids and
@@ -31,7 +31,7 @@ Read this before touching `kunoichi/`. It records where the project stood on 202
 | `js/body.js` | The back view draws a short bob instead of long hair |
 | `js/toon.js` | Black hair and pale grey-beige skin. On the night city and dojo backgrounds your real hair is erased to background (no outline), so a bigger hairdo never sticks out around her bob; on comic it stays flat black. `uArmor` recolours clothing: dark becomes the black suit, light becomes silver plate. Mode 1 is now the night city (the old lair), mode 2 is the dojo with shoji screens (the old stained glass); the internal keys `lair` and `glass` are unchanged |
 | `js/app.js` | `state.armor` (`?armor`, the A key, a tap on the HUD chip); labels; warp default 0; the call UI (P key, phone button) |
-| `js/calls.js` | New: live voice calls (OpenAI Realtime over WebRTC) |
+| `js/calls.js` | New: live voice calls (Gemini Live over WebSocket, free; or OpenAI Realtime over WebRTC) |
 | `js/voice.js` | Default pitch 0.36 instead of 0.42; exports `Jungle`; `outStream` (the processed voice, which a call sends) |
 | `index.html`, `manifest.webmanifest`, `icons/` | Rebranded: night purple, silver and crimson; a crossed-kunai emblem |
 
@@ -85,28 +85,41 @@ Test expressions on a real person's face (the user's, or the test photos in `too
 
 ## Calls (v4)
 
-`js/calls.js`, opened with the phone button or the P key. The user picks Leonardo or the Shredder,
-pastes their own OpenAI API key once (kept in `localStorage` as `kunoichi.openaiKey`, never in the
-repo), and talks. The flow:
-1. `POST https://api.openai.com/v1/realtime/client_secrets` with the user's key and the session
-   (`type: realtime`, model, persona instructions, `semantic_vad` turn detection, voice) gives a
-   short-lived secret.
-2. WebRTC: the mic track up, the caller's voice down, events on the `oai-events` data channel;
-   the SDP offer goes to `POST /v1/realtime/calls` with the short-lived secret.
-3. On connect the caller speaks first (a system item and then `response.create`). After 6 s of
-   silence (`?callgap=`), measured when nobody is talking and no response is running, they are
-   nudged to keep it going, with a longer gap each time. After 5 unanswered nudges they hang up.
-   Calls end themselves after 20 minutes (`?callmax=`).
-- With the voice changer on (V) the call sends the Karai voice (`voice.outStream`).
-- The Shredder's audio goes through a "helmet" chain: pitched down with `Jungle`, a body boost,
-  a narrow resonance and a short metallic reverb.
-- Model: `gpt-realtime` by default; the sheet offers `gpt-realtime-mini` (cheaper). `?rtmodel=`,
-  `?leovoice=` and `?shreddervoice=` override.
-- Tested headlessly against a stand-in peer (a real WebRTC link and data channel with fake events),
-  not against OpenAI: the build container can't reach api.openai.com. If the real API rejects
-  something, the toast shows the status and the first part of OpenAI's message.
-- The personas describe the characters in my own words and tell the model to invent its lines,
-  not recite the show.
+`js/calls.js`, opened with the phone button or the P key. The user picks a voice service and
+Leonardo or the Shredder, pastes their key once (kept in `localStorage`: `kunoichi.geminiKey`,
+`kunoichi.openaiKey`, `kunoichi.callProvider`; never in the repo), and talks. Two providers:
+
+**Gemini Live (default, free on the AI Studio free tier).** A WebSocket to
+`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=…`.
+- Setup message: `models/<id>`, `responseModalities: ['AUDIO']`, a prebuilt voice (Leo `Puck`,
+  Shredder `Charon`), the persona as `systemInstruction`, plus `inputAudioTranscription` and
+  `contextWindowCompression`. If Google rejects a setup, the same model is retried with a bare
+  setup, then the next id in `GEMINI_MODELS` (Google renames these often; `?gmodel=` goes first).
+- Mic: a ScriptProcessor, downsampled to 16 kHz PCM16, sent every ~100 ms as `realtimeInput.audio`.
+- Their voice: `serverContent.modelTurn.parts[].inlineData` (24 kHz PCM16) is scheduled back to back
+  in Web Audio. `interrupted` stops it straight away. Notes to the model are sent as user turns in
+  round brackets (the persona says those are stage notes).
+- "Is she talking" uses the mic level plus input transcription. Calls wrap up at 13 minutes,
+  because Google caps audio sessions at about 15.
+
+**OpenAI Realtime (paid).** `POST /v1/realtime/client_secrets` with the user's key and the session
+gives a short-lived secret. Then WebRTC: the SDP offer goes to `POST /v1/realtime/calls`, events
+travel on the `oai-events` data channel, and the caller is nudged with a system item plus `response.create`.
+
+Both providers:
+- On connect the caller speaks first. After 6 s of silence (`?callgap=`), measured when nobody is
+  talking and no reply is running, the caller is nudged to keep the conversation going, with a
+  longer gap each time. After 5 unanswered nudges they hang up.
+- With the voice changer on (V), the call sends Karai's voice (`voice.outStream`).
+- The Shredder's audio goes through a "helmet" chain (`makeOut`): pitched down with `Jungle`, a
+  low-end boost, a narrow resonance and a short metallic reverb.
+- The personas describe the characters in my own words and tell the model to make up its own
+  lines, not recite the show.
+- Testing: both were checked headlessly against stand-ins (a fake Gemini socket that sends real
+  PCM, and a fake WebRTC peer). Neither was checked against the real services, because the build
+  container can't reach Google or OpenAI. A failure shows a toast; the console logs each model it tried.
+- URL overrides: `?callvia=gemini|openai`, `?gmodel=`, `?leogvoice=`, `?shreddergvoice=`,
+  `?rtmodel=`, `?leovoice=`, `?shreddervoice=`, `?callmax=` (minutes).
 
 ## Ideas not done yet
 

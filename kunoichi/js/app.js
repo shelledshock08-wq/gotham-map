@@ -8,7 +8,7 @@ import { fitSimilarity } from './geom.js';
 import { RIGID } from './canonical.js';
 import { Capture } from './capture.js';
 import { Voice } from './voice.js';
-import { Call, getKey, setKey, getModel, setModel } from './calls.js';
+import { Call, getKey, setKey, getModel, setModel, getProvider, setProvider } from './calls.js';
 
 // A WebView freezes silently on an uncaught error. Surface it on screen so a crash is readable
 // (and reportable) instead of a mystery freeze. Harmless when nothing goes wrong.
@@ -123,6 +123,7 @@ const voice = new Voice();
 // ---------- calls with Leonardo and the Shredder (calls.js) ----------
 const cs = {
   btn: $('callbtn'), sheet: $('callsheet'), key: $('cs-key'), model: $('cs-model'), close: $('cs-close'),
+  via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'),
   bar: $('callbar'), dot: $('cb-dot'), who: $('cb-who'), st: $('cb-st'), mute: $('cb-mute'), end: $('cb-end'),
 };
 const call = new Call({
@@ -150,22 +151,41 @@ const call = new Call({
     cs.mute.classList.toggle('on', !!s.muted);
   },
 });
+const VIA_TEXT = {
+  gemini: ['Gemini API key (free, stored only on this device)', 'AIza…',
+    'Free: make a key at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> with a Google account. ' +
+    'Free-tier limits apply, calls stop at about 13 minutes, and Google may use free-tier conversations to improve its products.'],
+  openai: ['OpenAI API key (stored only on this device)', 'sk-…',
+    'Paid per minute on your OpenAI account (roughly $0.10–0.30 a minute on gpt-realtime).'],
+};
+function showVia(v) {
+  cs.via.value = v;
+  cs.key.value = getKey(v);
+  cs.keyLabel.textContent = VIA_TEXT[v][0];
+  cs.key.placeholder = VIA_TEXT[v][1];
+  cs.fine.innerHTML = VIA_TEXT[v][2] + ' Headphones stop them hearing themselves. With the voice changer on (V) they hear Karai\'s voice. If you go quiet, they keep talking.';
+  cs.model.hidden = v !== 'openai';
+}
 function openCalls() {
   if (call.active) return;
-  cs.key.value = getKey();
   cs.model.value = getModel();
+  showVia(getProvider());
   cs.sheet.hidden = false;
 }
+cs.via.addEventListener('change', () => { setKey(cs.key.value, getProvider()); setProvider(cs.via.value); showVia(cs.via.value); });
 function closeCalls() { cs.sheet.hidden = true; }
 function placeCall(who) {
+  setProvider(cs.via.value);
   setKey(cs.key.value);
   setModel(cs.model.value);
-  if (!getKey()) { toast('Paste your OpenAI API key first', 2000); cs.key.focus(); return; }
+  if (!getKey()) { toast(cs.via.value === 'gemini' ? 'Paste your free Gemini key first' : 'Paste your OpenAI API key first', 2200); cs.key.focus(); return; }
   closeCalls();
   call.start(who).catch((err) => {
     console.warn('[call]', err);
     const m = String(err && err.message || err);
-    toast(/^key 401/.test(m) ? 'OpenAI rejected the key' : /Permission|NotAllowed/.test(m) ? 'Microphone blocked'
+    toast(/^key 401/.test(m) || /gemini:.*(api key|API_KEY)/i.test(m) ? 'The key was rejected'
+      : /gemini:.*(quota|RESOURCE_EXHAUSTED)/i.test(m) ? 'Free Gemini quota used up for now; try later'
+      : /gemini:.*(location|region)/i.test(m) ? 'Gemini free tier is not available in your country' : /Permission|NotAllowed/.test(m) ? 'Microphone blocked'
       : /Failed to fetch|NetworkError/.test(m) ? 'Could not reach OpenAI' : 'Call failed: ' + m.slice(0, 80), 3200);
   });
 }
