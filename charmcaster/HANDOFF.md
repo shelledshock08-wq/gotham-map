@@ -27,22 +27,25 @@ A second character on the same engine: Black Widow as drawn in *The Avengers: Ea
 Heroes*. Pick her with the **Authentic Spy** button on the start screen, `?char=widow`, or **K**
 (toggles live). The choice is remembered in `localStorage` (`lens-char`).
 
-- **Unlike Charmcaster, the costume is painted on.** Her look *is* the catsuit, so the toon shader
-  (`uChar == 1` branch in `toon.js`) paints it over skin and clothes below the neckline: near-black
+- **Body: same rule as Charmcaster (the user rejected the painted costume).** `uChar == 1`: your
+  own clothes cartooned in their own colours, bare skin toned to her skin, real hair to her red,
+  plus the feminine warp and `body.drawChest`. Don't make the painted suit the default again.
+- **Opt-in painted catsuit, `?suit` (`uChar == 2`), kept but off by default.** The toon shader
+  paints it over skin and clothes below the neckline: near-black
   with purple where light catches it (two mask-offset rims plus bright folds), so shading still
   follows the real body and the hourglass warp. It also paints the V neckline down to a gold chest
   ring, the zip, ribbed gold bracelets on the forearm capsules, and the belt of gold discs with
   the red hourglass buckle along the hip line. Shirt fabric inside the neck/V is painted as skin.
   Skin up by the head that isn't the face (a raised hand) becomes glove, via `uFace`.
-- **Suit frame:** `suitFrame()` in `app.js` gives the shader the neck point, body-down vector, px
+- **Suit frame (only with `?suit`):** `suitFrame()` in `app.js` gives the shader the neck point, body-down vector, px
   per cm, facing, belt line and face circle. From the body when tracked, else from the head
   estimate (`Widow.suitFrame()`). No frame means only clothes get painted.
 - **`js/widow.js`:** `Widow extends Charm`. The shared face rig (eyes, brows, mouth, tongue,
   blinks) is reused through `this.pal` and `this.look` switches added to `charm.js`; Charmcaster's
   look is unchanged (checked side by side). Her own pieces: red cap with the peach crown band,
   fringe, the side locks over the ears, three long back strands (behind the body, cut by the mask),
-  angular cheekbone shadow, darker upper lip, a stand-up collar with purple lining (only with body
-  tracking; `?collar=0` turns it off), purple bust highlights placed with `warpK()` (a JS copy of
+  angular cheekbone shadow, darker upper lip, a stand-up collar with purple lining (only with `?suit` and body
+  tracking; `?collar=0` turns it off), purple bust highlights (`?suit` only) placed with `warpK()` (a JS copy of
   `warpBody`), and the back view (`WIDOW_BACK`).
 - **Widow's Bite:** her version of the spell (raised brows or X): electric arcs at the bracelets.
   Needs the wrists in view.
@@ -110,7 +113,7 @@ What to do next, depending on what the user reports:
 | `js/body.js` | Turns pose into a body frame (smoothing, hysteresis); chest outline (`drawChest`); back view; drawn-figure beta (key G) |
 | `js/voice.js` | Web Audio voice feminizer: delay-line pitch shifter, EQ, compressor, reverb, makeup gain, limiter. Needs headphones |
 | `js/capture.js`, `js/geom.js`, `js/canonical.js` | Photo and video capture; geometry helpers |
-| `sw.js` | Service worker. **Bump `SHELL_CACHE` (`charm-shell-vNN`, now v26) whenever shell files change.** It is off under `?local` |
+| `sw.js` | Service worker. **Bump `SHELL_CACHE` (`charm-shell-vNN`, now v27) whenever shell files change.** It is off under `?local` |
 | `desktop/` | Electron app (`main.js`). `fetch-assets.mjs` downloads the MediaPipe runtime and models into `charmcaster/vendor/`, which is gitignored and about 57 MB |
 | `android/` | WebView wrapper. Serves assets through `WebViewAssetLoader` at `https://appassets.androidplatform.net/assets/charmcaster/`. Uses AGP 8.5.2, compileSdk 34, minSdk 24. CI stages the web assets, including `vendor/`; they are not committed |
 | `tools/still.cjs` | Headless render harness (see Testing) |
@@ -127,7 +130,8 @@ What to do next, depending on what the user reports:
 | `src=URL` | Use an image or video as input instead of the camera (for testing) |
 | `mirror=0` | Turn mirroring off |
 | `warp=N` | Strength of the body reshape (0 turns it off; default 1.3) |
-| `char=widow` | Start as Black Widow (Authentic Spy); `collar=0` hides her collar |
+| `char=widow` | Start as Black Widow (Authentic Spy) |
+| `suit` | Widow only: paint her catsuit, bracelets, belt and collar on (off by default); `collar=0` hides the collar |
 | `spell`, `back`, `figure` | Preview the spell effect, the back view, or the drawn-figure beta |
 | `voice` | Start the voice changer on the first tap (for phones) |
 | `vp=N`, `vgain=N` | Voice pitch (default 0.42) and loudness (default 2.4) |
@@ -201,7 +205,7 @@ tracking was prototyped and then discarded.
 - Do not render genitals or an anus on the user's real body (sexual imagery of a real person). The
   user asked for this and was refused more than once. Earlier, "bird" meant the middle finger, not
   genitals. The same applies to Authentic Spy ("no Ken-doll tricks" was a request in this
-  direction); her painted catsuit covers the body, which is also how she's drawn in the show.
+  direction). Her body uses Charmcaster's existing chest outline, nothing more explicit.
 
 ## Working with this user
 

@@ -17,8 +17,8 @@ Shading follows your real body and lighting, so it moves naturally.
 The same lens also turns you into Black Widow as drawn in *The Avengers: Earth's Mightiest Heroes*. Tap **Authentic Spy** on the start screen, add `?char=widow` to the URL, or press **K** to switch live.
 
 - Her head: red hair with the peach crown highlight, heavy fringe, locks framing the face, green eyes, coral lips and angular cheek shadows, all driven by your face.
-- Her suit is painted onto your body whatever you're wearing: black catsuit with purple light catching the edges, V neckline down to a gold ring, zip, ribbed gold bracelets, gold-disc belt with the red hourglass buckle, and her stand-up collar. It follows your real shading and the hourglass reshape.
-- Raise your eyebrows (or press X) to fire the **Widow's Bite**: electric arcs at the bracelets.
+- Her body works like Charmcaster's: whatever you're wearing is cartooned in its own colours, your skin is toned to hers and your hair to her red, with the same feminine reshape. Add `?suit` to paint her catsuit, bracelets, belt and collar on instead.
+- Raise your eyebrows (or press X) to fire the **Widow's Bite**: electric arcs at your wrists.
 - The Lair background becomes a night sky with stars. Turn around and her long red hair falls down your back.
 
 ## Windows app (.exe)

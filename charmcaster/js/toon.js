@@ -62,7 +62,7 @@ uniform vec4 uHem;        // point on the jacket hem line + unit normal pointing
 uniform float uBody;
 uniform float uHideUpper;  // 1 = erase the real body above the hip line (the drawn figure covers it)
 uniform float uInk;
-uniform int uChar;        // 0 = Charmcaster, 1 = Black Widow (painted catsuit)
+uniform int uChar;        // 0 = Charmcaster, 1 = Black Widow (your clothes, cartooned), 2 = Black Widow + painted catsuit (?suit)
 uniform vec4 uSuitA;      // neck point (px) + body-down unit vector
 uniform vec4 uSuitB;      // px per cm, facing camera (0..1), suit frame on, belt on
 uniform vec4 uBelt;       // belt line: left and right hip (px)
@@ -295,7 +295,7 @@ void main() {
   float other = max(person - hair - skin - cloth, 0.0);
 
   vec3 bg;
-  if (uMode == 1) bg = uChar == 1 ? night(L, uv) : lair(L, uv);
+  if (uMode == 1) bg = uChar >= 1 ? night(L, uv) : lair(L, uv);
   else if (uMode == 2) bg = glass(uv, L);
   else bg = comic(sWB);
   bg = mix(comic(sWB), bg, uMaskOn);
@@ -314,17 +314,19 @@ void main() {
   vec3 otherC = comic(sWB);
   float hw2 = uInk * 0.5;
 
+  if (uChar >= 1) {
+    // her red hair and pale skin (your clothes stay your own, cartooned)
+    hairC = mix(vec3(0.486, 0.082, 0.071), vec3(0.659, 0.173, 0.133), smoothstep(0.5, 0.56, r2));
+    hairC = mix(vec3(0.298, 0.059, 0.043), hairC, smoothstep(0.26, 0.32, r2) * smoothstep(0.015, 0.035, L2));
+    skinC = tone4(rB, LB, vec3(0.659, 0.376, 0.345), vec3(0.796, 0.573, 0.51), vec3(0.949, 0.773, 0.761), vec3(0.98, 0.86, 0.85), 1.22);
+  }
   vec3 col;
   float suitAmt = 0.0; // how much of this pixel is painted catsuit (Widow)
   float wInk = 0.0;    // Widow's drawn suit lines
   float bareAmt = 0.0; // shirt painted over as bare neck / neckline
-  if (uChar != 1) {
+  if (uChar != 2) {
     col = bg * (1.0 - person) + hairC * hair + skinC * skin + clothC * cloth + otherC * other;
   } else {
-    // her red hair and pale skin
-    hairC = mix(vec3(0.486, 0.082, 0.071), vec3(0.659, 0.173, 0.133), smoothstep(0.5, 0.56, r2));
-    hairC = mix(vec3(0.298, 0.059, 0.043), hairC, smoothstep(0.26, 0.32, r2) * smoothstep(0.015, 0.035, L2));
-    skinC = tone4(rB, LB, vec3(0.659, 0.376, 0.345), vec3(0.796, 0.573, 0.51), vec3(0.949, 0.773, 0.761), vec3(0.98, 0.86, 0.85), 1.22);
     float cm = max(uSuitB.x, 0.5);
     vec2 ppS = vec2(wuv.x * uRes.x, (1.0 - wuv.y) * uRes.y); // un-reshaped display px (pose space)
     // gloves and sleeves: anything inside the arm capsules is suit

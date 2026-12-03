@@ -52,7 +52,9 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* private mode */ } },
 };
 const pickChar = (c) => (c in CHARS ? c : 'charm');
-const WIDOW_OPTS = { collar: params.get('collar') !== '0' };
+// Widow's body follows Charmcaster's rule (your clothes, cartooned). ?suit paints her catsuit instead.
+const SUIT = params.has('suit');
+const WIDOW_OPTS = { collar: SUIT && params.get('collar') !== '0' };
 
 const $ = (id) => document.getElementById(id);
 const TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -459,7 +461,7 @@ function frame(now) {
   const backView = B && !frames.some((f) => f.F.body) && B.front < -0.12;
 
   const panels = frames.map((f) => (f.F.body ? body.panel(f.F.body) : f.charm.panel()));
-  const suit = SPY() && lensOn ? suitFrame(B, frames) : null;
+  const suit = SPY() && SUIT && lensOn ? suitFrame(B, frames) : null;
   if (B && !frames.some((f) => f.F.body)) panels.push(body.panel(B));
   toon.uploadMask(tracker.mask);
   toon.render(src, {
@@ -471,7 +473,7 @@ function frame(now) {
     shoulder: B ? [B.sm[0] / W, B.sm[1] / H] : null,
     hip: B ? [B.hm[0] / W, B.hm[1] / H] : null,
     bodyHalfW: B ? Math.max(B.shoulderW, Math.hypot(B.X[23] - B.X[24], B.Y[23] - B.Y[24]) || 0) * 0.8 / W : 0.3,
-    char: SPY() ? 1 : 0, suit,
+    char: SPY() ? (SUIT ? 2 : 1) : 0, suit,
   });
   outCtx.drawImage(glCanvas, 0, 0);
 
@@ -497,7 +499,7 @@ function frame(now) {
     }
     if (backView) body.drawBackView(outCtx, B, dt, lw, SPY() ? WIDOW_BACK : null); // her hair/head over the back of the figure
     if (B && !backView && !(OPT.figure || state.figureOn)) {
-      if (SPY()) Widow.prototype.drawBodyDetails(outCtx, B, lw, warpStrength);
+      if (SPY() && SUIT) Widow.prototype.drawBodyDetails(outCtx, B, lw, warpStrength);
       else body.drawChest(outCtx, B, lw);
     }
     for (const { F, charm } of frames) charm.drawFront(outCtx, F);
