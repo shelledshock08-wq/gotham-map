@@ -29,12 +29,20 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Fetch MediaPipe runtime + models (bundled for offline)
+        run: node charmcaster/desktop/fetch-assets.mjs
+
       - name: Stage the lens into the app assets
         run: |
           APP=charmcaster/android/app/src/main
           mkdir -p "$APP/assets/charmcaster" "$APP/res/drawable"
           cp -r charmcaster/index.html charmcaster/js charmcaster/sw.js \
-                charmcaster/manifest.webmanifest charmcaster/icons "$APP/assets/charmcaster/"
+                charmcaster/manifest.webmanifest charmcaster/icons charmcaster/vendor \
+                "$APP/assets/charmcaster/"
           cp charmcaster/icons/icon-512.png "$APP/res/drawable/ic_launcher.png"
 
       - name: Build debug APK

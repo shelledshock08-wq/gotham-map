@@ -21,8 +21,10 @@ import androidx.webkit.WebViewAssetLoader;
 public class MainActivity extends Activity {
 
     private WebView web;
+    // ?local makes the lens load the MediaPipe runtime + models bundled in the APK assets,
+    // so it launches instantly and works fully offline (no CDN download on first run).
     private static final String URL =
-        "https://appassets.androidplatform.net/assets/charmcaster/index.html";
+        "https://appassets.androidplatform.net/assets/charmcaster/index.html?local";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
