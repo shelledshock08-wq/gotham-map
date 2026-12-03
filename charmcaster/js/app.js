@@ -3,6 +3,7 @@
 import { Tracker } from './tracker.js';
 import { ToonRenderer, MODES } from './toon.js';
 import { Charm } from './charm.js';
+import { Widow, WIDOW_BACK } from './widow.js';
 import { Body, bodyFrame } from './body.js';
 import { fitSimilarity } from './geom.js';
 import { RIGID } from './canonical.js';
@@ -43,6 +44,15 @@ const OPT = {
   desktop: params.has('desktop'), // running inside the Windows app
 };
 if (OPT.desktop) OPT.local = true;
+
+// which character: 'charm' (Charmcaster) or 'widow' (Authentic Spy). ?char= wins, else the last pick.
+const CHARS = { charm: 'Charmcaster', widow: 'Black Widow' };
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* private mode */ } },
+};
+const pickChar = (c) => (c in CHARS ? c : 'charm');
+const WIDOW_OPTS = { collar: params.get('collar') !== '0' };
 
 const $ = (id) => document.getElementById(id);
 const TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -135,7 +145,7 @@ const puppets = new Map();
 function puppetFor(id) {
   let p = puppets.get(id);
   if (!p) {
-    p = { charm: new Charm(), X: new Float32Array(N_LM), Y: new Float32Array(N_LM), Z: new Float32Array(N_LM) };
+    p = { charm: state.char === 'widow' ? new Widow(WIDOW_OPTS) : new Charm(), X: new Float32Array(N_LM), Y: new Float32Array(N_LM), Z: new Float32Array(N_LM) };
     puppets.set(id, p);
   }
   return p;
@@ -143,6 +153,7 @@ function puppetFor(id) {
 
 // ---------- state ----------
 const state = {
+  char: pickChar(params.get('char') || store.get('lens-char') || 'charm'),
   running: false,
   facing: 'user',
   mirror: true,
@@ -194,6 +205,17 @@ function setProgress(p, text) {
 const nextPaint = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 nextPaint().then(() => console.info('[charmcaster] painted'));
 
+function setChar(c) {
+  state.char = pickChar(c);
+  store.set('lens-char', state.char);
+  puppets.clear();
+  body.reset();
+  document.body.dataset.char = state.char;
+  $('chip-name').textContent = CHARS[state.char];
+  if (state.running) updateModeLabel();
+}
+const SPY = () => state.char === 'widow';
+
 async function boot() {
   ui.start.hidden = true;
   ui.err.hidden = true;
@@ -216,8 +238,8 @@ async function boot() {
   tracker = tracker || new Tracker({
     local: OPT.local, cpu: OPT.cpu, gpuSeg: params.has('gpuseg'),
     onProgress: (p) => {
-      if (!state.running) setProgress(0.1 + 0.85 * p.face, `Summoning Charmcaster… ${Math.round(p.face * 100)}%`);
-      else if (p.segState === 'loading') setStatus(`Loading outfit magic… ${Math.round(p.seg * 100)}%`);
+      if (!state.running) setProgress(0.1 + 0.85 * p.face, `${SPY() ? 'Suiting up' : 'Summoning Charmcaster'}… ${Math.round(p.face * 100)}%`);
+      else if (p.segState === 'loading') setStatus(`${SPY() ? 'Fitting the suit' : 'Loading outfit magic'}… ${Math.round(p.seg * 100)}%`);
       else if (p.segState === 'ready') setStatus('');
       else if (p.segState === 'failed') setStatus('Outfit magic unavailable on this device');
     },
@@ -235,7 +257,7 @@ async function boot() {
   state.running = true;
   capture = capture || new Capture(ui.out, () => state.stream);
   updateModeLabel();
-  toast('Raise your eyebrows to cast a spell ✦', 3500);
+  toast(SPY() ? 'Raise your eyebrows to fire the Widow\'s Bite ⚡' : 'Raise your eyebrows to cast a spell ✦', 3500);
   if (params.has('safe')) toast('Safe graphics mode: drawing in software, so it is slower. Press F9 to try the GPU again.', 6000);
   else if (state.softwareGl) toast('No GPU acceleration here, so expect a low frame rate.', 5000);
   desktopTitle('');
@@ -437,6 +459,7 @@ function frame(now) {
   const backView = B && !frames.some((f) => f.F.body) && B.front < -0.12;
 
   const panels = frames.map((f) => (f.F.body ? body.panel(f.F.body) : f.charm.panel()));
+  const suit = SPY() && lensOn ? suitFrame(B, frames) : null;
   if (B && !frames.some((f) => f.F.body)) panels.push(body.panel(B));
   toon.uploadMask(tracker.mask);
   toon.render(src, {
@@ -448,6 +471,7 @@ function frame(now) {
     shoulder: B ? [B.sm[0] / W, B.sm[1] / H] : null,
     hip: B ? [B.hm[0] / W, B.hm[1] / H] : null,
     bodyHalfW: B ? Math.max(B.shoulderW, Math.hypot(B.X[23] - B.X[24], B.Y[23] - B.Y[24]) || 0) * 0.8 / W : 0.3,
+    char: SPY() ? 1 : 0, suit,
   });
   outCtx.drawImage(glCanvas, 0, 0);
 
@@ -471,8 +495,11 @@ function frame(now) {
       figSampX.drawImage(src, 0, 0, figSampC.width, figSampC.height);
       body.drawFigure(outCtx, B, (x, y) => figSample(src, x, y, W, H, mirror), lw);
     }
-    if (backView) body.drawBackView(outCtx, B, dt, lw); // her hair/head over the back of the figure
-    if (B && !backView && !(OPT.figure || state.figureOn)) body.drawChest(outCtx, B, lw);
+    if (backView) body.drawBackView(outCtx, B, dt, lw, SPY() ? WIDOW_BACK : null); // her hair/head over the back of the figure
+    if (B && !backView && !(OPT.figure || state.figureOn)) {
+      if (SPY()) Widow.prototype.drawBodyDetails(outCtx, B, lw, warpStrength);
+      else body.drawChest(outCtx, B, lw);
+    }
     for (const { F, charm } of frames) charm.drawFront(outCtx, F);
   }
   const t2 = performance.now();
@@ -498,6 +525,33 @@ function frame(now) {
   }
 }
 
+// Where the painted catsuit sits (Widow): from the body when it's tracked, else from the head.
+function suitFrame(B, frames) {
+  const sf = suitFrameBody(B, frames);
+  // the drawn face (so skin up there that isn't the face, like a raised hand, gets a glove)
+  const f = frames.find((x) => x.F.body) || frames[frames.length - 1];
+  if (sf && f) {
+    const { X, Y } = f.F;
+    const cx = (X[10] + X[152]) / 2, cy = (Y[10] + Y[152]) / 2;
+    const r = Math.max(Math.hypot(X[10] - X[152], Y[10] - Y[152]), Math.hypot(X[234] - X[454], Y[234] - Y[454])) * 0.62;
+    sf.face = [cx, cy, r];
+  }
+  return sf;
+}
+function suitFrameBody(B, frames) {
+  if (B) {
+    let belt = null;
+    if (B.hipsOk) {
+      const lift = B.torso * 0.05;
+      belt = [B.X[23] + B.up[0] * lift, B.Y[23] + B.up[1] * lift, B.X[24] + B.up[0] * lift, B.Y[24] + B.up[1] * lift];
+    }
+    const front = Math.min(1, Math.max(0, (B.front - 0.05) / 0.3));
+    return { neck: B.neck, down: B.down, cm: B.scale / 34, front, belt };
+  }
+  const f = frames[frames.length - 1];
+  return f && f.charm.suitFrame ? f.charm.suitFrame() : null;
+}
+
 // ---------- UI ----------
 let toastTimer = 0;
 function toast(msg, ms = 2200) {
@@ -517,13 +571,14 @@ function setStatus(msg, face = false) {
 }
 
 const MODE_NAMES = { lair: 'Lair', glass: 'Stained glass', comic: 'Comic', off: 'Lens off' };
+const modeName = (m) => (SPY() && m === 'lair' ? 'Night' : MODE_NAMES[m]);
 function updateModeLabel() {
-  ui.modeLabel.textContent = MODE_NAMES[MODES[state.mode]];
+  ui.modeLabel.textContent = modeName(MODES[state.mode]);
 }
 function cycleMode(step = 1) {
   state.mode = (state.mode + step + MODES.length) % MODES.length;
   updateModeLabel();
-  toast(MODE_NAMES[MODES[state.mode]], 900);
+  toast(modeName(MODES[state.mode]), 900);
 }
 
 async function requestWakeLock() {
@@ -538,7 +593,9 @@ document.addEventListener('visibilitychange', () => {
   if (!OPT.src && (!t || t.readyState === 'ended')) startCamera(state.facing).catch((e) => showError(explain(e)));
 });
 
-ui.go.addEventListener('click', boot);
+ui.go.addEventListener('click', () => { setChar('charm'); boot(); });
+$('go-spy').addEventListener('click', () => { setChar('widow'); boot(); });
+setChar(state.char);
 ui.retry.addEventListener('click', boot);
 ui.flip.addEventListener('click', flipCamera);
 ui.modeBtn.addEventListener('click', () => cycleMode(1));
@@ -645,14 +702,17 @@ document.addEventListener('keydown', (e) => {
     toast(state.figureOn ? 'Drawn body: on (beta)' : 'Drawn body: off', 1200);
   } else if (k === 'x') {
     state.spellOn = !state.spellOn;
-    toast(state.spellOn ? 'Casting a spell' : 'Spell off', 900);
+    toast(state.spellOn ? (SPY() ? 'Widow\'s Bite' : 'Casting a spell') : (SPY() ? 'Bite off' : 'Spell off'), 900);
+  } else if (k === 'k') {
+    setChar(SPY() ? 'charm' : 'widow');
+    toast(CHARS[state.char], 1200);
   } else if (k === 'v') {
     voice.toggle()
       .then((on) => toast(on ? 'Voice: sultry female — use headphones 🎧' : 'Voice off', 1800))
       .catch(() => toast('Could not start voice (microphone blocked)', 1800));
   }
 });
-if (!TOUCH) ui.hint.textContent = 'Space photo · R record · ← → background · X spell · V voice · H hide UI · F fullscreen';
+if (!TOUCH) ui.hint.textContent = 'Space photo · R record · ← → background · X spell/bite · K character · V voice · H hide UI · F fullscreen';
 // ?voice starts the voice changer on the first tap (phones have no keyboard; audio needs a gesture)
 if (new URLSearchParams(location.search).has('voice')) {
   const kick = () => { voice.start().then(() => toast('Voice: sultry female — use headphones 🎧', 1800)).catch(() => {}); };

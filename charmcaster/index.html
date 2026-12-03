@@ -46,6 +46,9 @@
     background: linear-gradient(180deg, #d0369f, var(--magenta)); color: #fff; box-shadow: 0 6px 0 var(--ink), 0 0 30px rgba(194, 24, 143, .5);
   }
   .big:active { transform: translateY(3px); box-shadow: 0 3px 0 var(--ink); }
+  .big.spy { margin-top: 14px; background: linear-gradient(180deg, #2a2840, #0e0d10); color: #e8d888;
+    box-shadow: 0 6px 0 var(--ink), 0 0 26px rgba(192, 48, 42, .55); letter-spacing: .06em; }
+  .big.spy::before { content: '⧗ '; color: #c0302a; }
   .fine { margin-top: 22px; font-size: 13px; color: #b99ac8; max-width: 300px; }
   .track { width: min(280px, 80vw); height: 10px; border: 2px solid var(--ink); border-radius: 99px; background: #2a0e30; overflow: hidden; margin-top: 22px; }
   #bar { height: 100%; width: 0; background: linear-gradient(90deg, var(--purple), var(--magenta-hi)); transition: width .2s; }
@@ -141,6 +144,7 @@
   <h1>Charmcaster</h1>
   <p class="sub">A live lens that turns you into the sorceress of Ledgerdomain. Your face drives hers — blink, smile, talk, glare.</p>
   <button id="go" class="big">Cast the spell</button>
+  <button id="go-spy" class="big spy">Authentic Spy</button>
   <p class="fine">Runs entirely on your device. The camera feed never leaves your phone.</p>
 </section>
 
@@ -157,7 +161,7 @@
 </section>
 
 <div id="hud" hidden>
-  <div class="chip"><svg aria-hidden="true"><use href="#heart"/></svg>Charmcaster</div>
+  <div class="chip"><svg aria-hidden="true"><use href="#heart"/></svg><span id="chip-name">Charmcaster</span></div>
   <div class="side">
     <button id="flip" class="icon" aria-label="Switch camera">
       <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l2-3h6l2 3h3v12H4z"/><path d="M9 13a3 3 0 0 0 5.2 2M15 13a3 3 0 0 0-5.2-2"/><path d="M14.5 15.5 14.2 15l.5-.2M9.5 10.5l.3.5-.5.2"/></svg>

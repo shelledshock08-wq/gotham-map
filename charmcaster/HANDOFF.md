@@ -21,6 +21,47 @@ session can continue without the old conversation.
 - **Top open issue:** Android performance. See the next section. The last APK, from commit
   `b78277d`, still needs the user's test report.
 
+## Authentic Spy (Black Widow), added 2026-12-03
+
+A second character on the same engine: Black Widow as drawn in *The Avengers: Earth's Mightiest
+Heroes*. Pick her with the **Authentic Spy** button on the start screen, `?char=widow`, or **K**
+(toggles live). The choice is remembered in `localStorage` (`lens-char`).
+
+- **Unlike Charmcaster, the costume is painted on.** Her look *is* the catsuit, so the toon shader
+  (`uChar == 1` branch in `toon.js`) paints it over skin and clothes below the neckline: near-black
+  with purple where light catches it (two mask-offset rims plus bright folds), so shading still
+  follows the real body and the hourglass warp. It also paints the V neckline down to a gold chest
+  ring, the zip, ribbed gold bracelets on the forearm capsules, and the belt of gold discs with
+  the red hourglass buckle along the hip line. Shirt fabric inside the neck/V is painted as skin.
+  Skin up by the head that isn't the face (a raised hand) becomes glove, via `uFace`.
+- **Suit frame:** `suitFrame()` in `app.js` gives the shader the neck point, body-down vector, px
+  per cm, facing, belt line and face circle. From the body when tracked, else from the head
+  estimate (`Widow.suitFrame()`). No frame means only clothes get painted.
+- **`js/widow.js`:** `Widow extends Charm`. The shared face rig (eyes, brows, mouth, tongue,
+  blinks) is reused through `this.pal` and `this.look` switches added to `charm.js`; Charmcaster's
+  look is unchanged (checked side by side). Her own pieces: red cap with the peach crown band,
+  fringe, the side locks over the ears, three long back strands (behind the body, cut by the mask),
+  angular cheekbone shadow, darker upper lip, a stand-up collar with purple lining (only with body
+  tracking; `?collar=0` turns it off), purple bust highlights placed with `warpK()` (a JS copy of
+  `warpBody`), and the back view (`WIDOW_BACK`).
+- **Widow's Bite:** her version of the spell (raised brows or X): electric arcs at the bracelets.
+  Needs the wrists in view.
+- **Backgrounds:** "Lair" becomes "Night" (navy sky with twinkling stars) for her.
+- **Palette** was sampled from the user's reference stills (median-cut clusters), not guessed:
+  hair #a82c22 / #7c1512 / #4c0f0b, skin #f2c5c2 / #cb9282, suit #0e0d10 with purple #3b395b,
+  gold #c0a838 / #786018, iris #60c868, lips #d88078, lining #584898.
+- **Voice:** unchanged (the user approved the current one). Her voice in the show is lower, so if
+  they ask, try `?vp=0.34` first.
+- **Not yet verified on the phone.** The shader branch adds 2 mask samples and 6 capsule tests per
+  pixel, only in Widow mode. Ask for the debug stats line in Widow mode too.
+
+### Fixed alongside: face blinking out on slow frames
+
+`Tracker.faces` kept a face for only 1 frame or 200 ms, but face detection runs every 2nd or 3rd
+frame on slow devices (`faceEvery`). Once a frame took more than ~70 ms, the head disappeared on
+the frames in between. It now holds a face for `faceEvery` frames. This may also be part of the
+"head not smooth" report on Android (11 fps × every 3rd frame = 270 ms gaps).
+
 ## Open issue: Android performance (top priority)
 
 The user tests on a real Android phone and reports back with the on-screen debug stats line.
@@ -64,11 +105,12 @@ What to do next, depending on what the user reports:
 | `js/app.js` | Boot, camera via `getUserMedia` (smaller on mobile), frame loop (`requestVideoFrameCallback` or rAF), UI, hotkeys, crash overlay, `?debug` stats line, voice wiring |
 | `js/tracker.js` | MediaPipe Tasks Vision 1.0.1: FaceLandmarker (478 landmarks, 52 blendshapes), PoseLandmarker (lite on mobile, full on desktop), ImageSegmenter `selfie_multiclass_256x256`. Adaptive cadence for face, pose and segmentation; GPU-to-CPU fallback; per-model CPU pin for the segmenter on mobile; `headInFrame` gate so the cartoon head only shows while the real head is in frame. Blendshapes are read with `tracker.blend(face, name)`, which the puppet sees as `F.bs(name)` |
 | `js/toon.js` | WebGL2 toon shader: cel tones, ink outlines (mask iso-contours plus Sobel), palette recolor, backgrounds (comic, lair, glass, off), edge-aware mask refine, white balance, feminine body warp `warpBody` (waist in, hips and rear out, shoulders in; `?warp`, default 1.3) |
+| `js/widow.js` | Black Widow puppet (`Widow extends Charm`), collar, Widow's Bite, bust highlights, back view, `warpK` |
 | `js/charm.js` | Canvas2D vector head puppet driven by the face landmarks: hair spring physics, mouth, tongue (from the `tongueOut` blendshape; the threshold of 0.12 is in `drawMouth`), spell effects that follow the wrists, and a touch shimmer when a wrist comes near the face or torso |
 | `js/body.js` | Turns pose into a body frame (smoothing, hysteresis); chest outline (`drawChest`); back view; drawn-figure beta (key G) |
 | `js/voice.js` | Web Audio voice feminizer: delay-line pitch shifter, EQ, compressor, reverb, makeup gain, limiter. Needs headphones |
 | `js/capture.js`, `js/geom.js`, `js/canonical.js` | Photo and video capture; geometry helpers |
-| `sw.js` | Service worker. **Bump `SHELL_CACHE` (`charm-shell-vNN`, now v25) whenever shell files change.** It is off under `?local` |
+| `sw.js` | Service worker. **Bump `SHELL_CACHE` (`charm-shell-vNN`, now v26) whenever shell files change.** It is off under `?local` |
 | `desktop/` | Electron app (`main.js`). `fetch-assets.mjs` downloads the MediaPipe runtime and models into `charmcaster/vendor/`, which is gitignored and about 57 MB |
 | `android/` | WebView wrapper. Serves assets through `WebViewAssetLoader` at `https://appassets.androidplatform.net/assets/charmcaster/`. Uses AGP 8.5.2, compileSdk 34, minSdk 24. CI stages the web assets, including `vendor/`; they are not committed |
 | `tools/still.cjs` | Headless render harness (see Testing) |
@@ -85,6 +127,7 @@ What to do next, depending on what the user reports:
 | `src=URL` | Use an image or video as input instead of the camera (for testing) |
 | `mirror=0` | Turn mirroring off |
 | `warp=N` | Strength of the body reshape (0 turns it off; default 1.3) |
+| `char=widow` | Start as Black Widow (Authentic Spy); `collar=0` hides her collar |
 | `spell`, `back`, `figure` | Preview the spell effect, the back view, or the drawn-figure beta |
 | `voice` | Start the voice changer on the first tap (for phones) |
 | `vp=N`, `vgain=N` | Voice pitch (default 0.42) and loudness (default 2.4) |
@@ -95,7 +138,7 @@ What to do next, depending on what the user reports:
 
 Desktop hotkeys: Space or Enter takes a photo, R records, ← and → change the background, H hides
 the UI, M mirrors, C switches camera, F goes fullscreen, X toggles the spell, V toggles the voice,
-G toggles the drawn body (beta). In Electron, F9 is safe graphics mode and F12 opens devtools. The
+G toggles the drawn body (beta), K switches Charmcaster ↔ Black Widow. In Electron, F9 is safe graphics mode and F12 opens devtools. The
 spell also fires when the user raises their eyebrows.
 
 ## Testing (headless)
@@ -157,7 +200,8 @@ tracking was prototyped and then discarded.
 
 - Do not render genitals or an anus on the user's real body (sexual imagery of a real person). The
   user asked for this and was refused more than once. Earlier, "bird" meant the middle finger, not
-  genitals.
+  genitals. The same applies to Authentic Spy ("no Ken-doll tricks" was a request in this
+  direction); her painted catsuit covers the body, which is also how she's drawn in the show.
 
 ## Working with this user
 

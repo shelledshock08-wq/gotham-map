@@ -62,6 +62,11 @@ uniform vec4 uHem;        // point on the jacket hem line + unit normal pointing
 uniform float uBody;
 uniform float uHideUpper;  // 1 = erase the real body above the hip line (the drawn figure covers it)
 uniform float uInk;
+uniform int uChar;        // 0 = Charmcaster, 1 = Black Widow (painted catsuit)
+uniform vec4 uSuitA;      // neck point (px) + body-down unit vector
+uniform vec4 uSuitB;      // px per cm, facing camera (0..1), suit frame on, belt on
+uniform vec4 uBelt;       // belt line: left and right hip (px)
+uniform vec3 uFace;       // drawn face: centre (px) + radius (px); radius 0 = unknown
 in vec2 vUv;
 out vec4 o;
 
@@ -75,6 +80,16 @@ vec3 tone4(float r, float L, vec3 deep, vec3 shade, vec3 base, vec3 hi, float hi
   c = mix(c, base, smoothstep(0.85, 0.88, r));
   return mix(c, hi, smoothstep(hiAt, hiAt + 0.05, r));
 }
+
+// Black Widow palette (sampled from the show)
+const vec3 W_SUIT = vec3(0.055, 0.051, 0.063);
+const vec3 W_SUIT_DEEP = vec3(0.012, 0.01, 0.016);
+const vec3 W_PURP = vec3(0.231, 0.224, 0.357);
+const vec3 W_PURP_HI = vec3(0.30, 0.29, 0.47);
+const vec3 W_GOLD = vec3(0.753, 0.659, 0.22);
+const vec3 W_GOLD_SH = vec3(0.471, 0.376, 0.094);
+const vec3 W_GOLD_HI = vec3(0.91, 0.85, 0.53);
+const vec3 W_RED = vec3(0.78, 0.17, 0.15);
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -167,6 +182,32 @@ vec3 lair(float L, vec2 uv) {
   return c * mix(0.45, 1.0, vig);
 }
 
+// night sky over the city, with stars (Widow's backdrop)
+vec3 night(float L, vec2 uv) {
+  vec3 c = vec3(0.016, 0.04, 0.10);
+  c = mix(c, vec3(0.035, 0.09, 0.20), smoothstep(0.12, 0.18, L));
+  c = mix(c, vec3(0.07, 0.16, 0.31), smoothstep(0.34, 0.40, L));
+  c = mix(c, vec3(0.13, 0.26, 0.44), smoothstep(0.58, 0.64, L));
+  c = mix(c, vec3(0.30, 0.45, 0.62), smoothstep(0.82, 0.88, L));
+  vec2 g = uv * vec2(uRes.x / uRes.y, 1.0) * 46.0;
+  vec2 id = floor(g);
+  float h = hash12(id);
+  vec2 sp = hash22(id) * 0.6 + 0.2;
+  float d = length(fract(g) - sp);
+  float tw = 0.65 + 0.35 * sin(uTime * (1.5 + 3.0 * h) + h * 40.0);
+  float star = step(0.86, h) * (1.0 - smoothstep(0.03, 0.09 + 0.05 * h, d)) * tw;
+  float vig = 1.0 - smoothstep(0.4, 1.0, length((uv - 0.5) * vec2(1.0, 1.2)));
+  return mix(c * mix(0.55, 1.0, vig), vec3(0.85, 0.92, 1.0), star * (1.0 - smoothstep(0.3, 0.5, L)));
+}
+
+// position along segment s (0..1) and signed distance across it, px
+vec2 segUV(vec2 p, vec4 s) {
+  vec2 ba = s.zw - s.xy;
+  float l2 = max(dot(ba, ba), 1e-3);
+  vec2 pa = p - s.xy;
+  return vec2(dot(pa, ba) / l2, dot(pa, vec2(-ba.y, ba.x)) / sqrt(l2));
+}
+
 vec3 glass(vec2 uv, float L) {
   vec2 p = uv * vec2(uRes.x / uRes.y, 1.0) * 10.0;
   vec2 ip = floor(p), fp = fract(p);
@@ -254,7 +295,7 @@ void main() {
   float other = max(person - hair - skin - cloth, 0.0);
 
   vec3 bg;
-  if (uMode == 1) bg = lair(L, uv);
+  if (uMode == 1) bg = uChar == 1 ? night(L, uv) : lair(L, uv);
   else if (uMode == 2) bg = glass(uv, L);
   else bg = comic(sWB);
   bg = mix(comic(sWB), bg, uMaskOn);
@@ -273,7 +314,130 @@ void main() {
   vec3 otherC = comic(sWB);
   float hw2 = uInk * 0.5;
 
-  vec3 col = bg * (1.0 - person) + hairC * hair + skinC * skin + clothC * cloth + otherC * other;
+  vec3 col;
+  float suitAmt = 0.0; // how much of this pixel is painted catsuit (Widow)
+  float wInk = 0.0;    // Widow's drawn suit lines
+  float bareAmt = 0.0; // shirt painted over as bare neck / neckline
+  if (uChar != 1) {
+    col = bg * (1.0 - person) + hairC * hair + skinC * skin + clothC * cloth + otherC * other;
+  } else {
+    // her red hair and pale skin
+    hairC = mix(vec3(0.486, 0.082, 0.071), vec3(0.659, 0.173, 0.133), smoothstep(0.5, 0.56, r2));
+    hairC = mix(vec3(0.298, 0.059, 0.043), hairC, smoothstep(0.26, 0.32, r2) * smoothstep(0.015, 0.035, L2));
+    skinC = tone4(rB, LB, vec3(0.659, 0.376, 0.345), vec3(0.796, 0.573, 0.51), vec3(0.949, 0.773, 0.761), vec3(0.98, 0.86, 0.85), 1.22);
+    float cm = max(uSuitB.x, 0.5);
+    vec2 ppS = vec2(wuv.x * uRes.x, (1.0 - wuv.y) * uRes.y); // un-reshaped display px (pose space)
+    // gloves and sleeves: anything inside the arm capsules is suit
+    float armIn = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float rr = (i == 2 || i == 5) ? uArmR.z * 1.7 : (i == 1 || i == 4) ? uArmR.y * 1.25 : uArmR.x * 1.25;
+      armIn = max(armIn, capsule(ppS, uArm[i], rr));
+    }
+    float facing = uSuitB.y;
+    float region = 0.0, bareNeck = 0.0;
+    vec2 dn = uSuitA.zw, ac = vec2(-dn.y, dn.x);
+    float along = 0.0, across = 0.0;
+    if (uSuitB.z > 0.5) {
+      vec2 q = ppS - uSuitA.xy;
+      along = dot(q, dn) / cm;
+      across = dot(q, ac) / cm;
+      // skin above the neck base and inside the V neckline (down to the chest ring)
+      float vHalf = 6.0 * clamp(1.0 - along / 16.0, 0.0, 1.0);
+      float vd = abs(across) - vHalf;
+      float inV = (1.0 - smoothstep(-0.25, 0.25, vd)) * (1.0 - step(16.0, along)) * facing;
+      // above the neck base only the neck column stays bare (shoulder tops are suit), and
+      // everything well above it is the head
+      float neckCol = 1.0 - smoothstep(5.6, 6.8, abs(across));
+      float high = 1.0 - smoothstep(-7.5, -6.5, along);
+      // with the face known, only the face itself is bare up there: a raised hand is gloved
+      if (uFace.z > 0.0) high *= 1.0 - smoothstep(uFace.z * 0.95, uFace.z * 1.1, length(ppS - uFace.xy));
+      float above = (1.0 - smoothstep(-0.4, 0.4, along)) * max(neckCol, high);
+      region = 1.0 - max(above, inV);
+      bareNeck = (1.0 - region) * smoothstep(-8.0, -7.0, along); // neck + V: skin, even over a shirt
+      float vLine = (1.0 - smoothstep(hw2 * 0.9 - 0.75, hw2 * 0.9 + 0.75, abs(vd) * cm * 0.85)) * step(0.0, along) * (1.0 - step(15.6, along));
+      wInk = max(wInk, vLine * facing);
+    }
+    float suitR = max(region, armIn);
+    float sSkin = skin * suitR, sCloth = cloth * (uSuitB.z > 0.5 ? suitR : 1.0), sOther = other * suitR;
+    suitAmt = clamp(sSkin + sCloth + sOther, 0.0, 1.0);
+    float cSkin = (cloth - sCloth) * bareNeck * (1.0 - armIn), oSkin = (other - sOther) * bareNeck * (1.0 - armIn);
+    bareAmt = clamp(cSkin + oSkin, 0.0, 1.0);
+
+    // catsuit: near-black, purple where light catches it (rims toward the light + bright folds)
+    vec2 lightPx = vec2(-0.6, -0.8) * cm * 2.4;
+    vec2 dm = vec2(lightPx.x / uRes.x * (uMirror > 0.5 ? -1.0 : 1.0), lightPx.y / uRes.y);
+    float rimA = 1.0 - smoothstep(0.3, 0.6, maskAt(muv + dm).a);
+    float rimB = 1.0 - smoothstep(0.3, 0.6, maskAt(muv - dm * 0.45).a);
+    float fold = smoothstep(1.2, 1.26, r2) * smoothstep(0.05, 0.1, L2);
+    float purp = max(max(rimA, rimB * 0.85), fold);
+    vec3 suitC = mix(W_SUIT_DEEP, W_SUIT, smoothstep(0.5, 0.56, rB) * smoothstep(0.03, 0.06, LB));
+    suitC = mix(suitC, W_PURP, purp);
+    suitC = mix(suitC, W_PURP_HI, rimA * smoothstep(1.0, 1.1, rB));
+
+    col = bg * (1.0 - person) + hairC * hair + skinC * (skin - sSkin + cSkin + oSkin) + clothC * (cloth - sCloth - cSkin)
+        + otherC * (other - sOther - oSkin) + suitC * suitAmt;
+    float onBody = smoothstep(0.35, 0.6, person) * (1.0 - hair);
+
+    // gold bracelets on the forearms, ribbed, with a dark band at the wrist
+    for (int k = 0; k < 2; k++) {
+      vec4 fa = k == 0 ? uArm[1] : uArm[4];
+      vec2 sv = segUV(ppS, fa);
+      float R = uArmR.y * 0.8;
+      float len = length(fa.zw - fa.xy);
+      float band = step(0.56, sv.x) * (1.0 - step(0.99, sv.x)) * (1.0 - smoothstep(R - 1.0, R + 1.0, abs(sv.y)));
+      band *= onBody;
+      if (band > 0.0) {
+        float n = sv.y / R;
+        float side = sign((fa.w - fa.y) + 1e-4); // which way "across" points on screen
+        vec3 g = mix(W_GOLD_HI, W_GOLD, smoothstep(-0.7, -0.3, n * side));
+        g = mix(g, W_GOLD_SH, smoothstep(0.35, 0.55, n * side));
+        g = mix(g, W_GOLD_SH * 0.7, step(0.88, sv.x));
+        float rib = 1.0 - smoothstep(0.03, 0.09, abs(fract(n * 2.0 + 0.5) - 0.5));
+        float ends = 1.0 - smoothstep(hw2 - 0.5, hw2 + 0.5, min(min(abs(sv.x - 0.56), abs(sv.x - 0.99)), abs(sv.x - 0.88)) * len);
+        col = mix(col, g, band);
+        wInk = max(wInk, band * max(rib * 0.8 * (1.0 - step(0.88, sv.x)), ends));
+      }
+    }
+
+    if (uSuitB.z > 0.5) {
+      // gold ring at the point of the V, and the zip running down to the belt
+      float rd = length(vec2(across, along - 16.8));
+      float ring = (1.0 - smoothstep(0.32, 0.45, abs(rd - 1.25))) * onBody * facing * (1.0 - armIn);
+      col = mix(col, mix(W_GOLD, W_GOLD_HI, step(along, 16.6)), ring);
+      wInk = max(wInk, (1.0 - smoothstep(hw2 - 0.5, hw2 + 0.5, abs(abs(rd - 1.25) - 0.45) * cm)) * onBody * facing * (1.0 - armIn));
+      float beltAlong = uSuitB.w > 0.5 ? dot((uBelt.xy + uBelt.zw) * 0.5 - uSuitA.xy, dn) / cm - 2.0 : 60.0;
+      float zip = (1.0 - smoothstep(hw2 * 0.5, hw2 * 0.5 + 0.8, abs(across) * cm)) * step(18.2, along) * (1.0 - step(beltAlong, along));
+      wInk = max(wInk, zip * 0.7 * facing * onBody * (1.0 - armIn));
+    }
+
+    if (uSuitB.w > 0.5) {
+      // belt of gold discs with the red hourglass buckle
+      vec2 hc = (uBelt.xy + uBelt.zw) * 0.5;
+      vec2 hx = uBelt.zw - hc;
+      float hh = max(length(hx), 1.0);
+      vec2 hu = hx / hh, hv = vec2(-hu.y, hu.x);
+      float upSgn = dot(hv, dn) > 0.0 ? -1.0 : 1.0;
+      vec2 b = ppS - hc;
+      float bu = dot(b, hu) / hh, bv = dot(b, hv) / cm * upSgn; // bv > 0 is up
+      float du = abs(bu);
+      float ok = onBody * (1.0 - armIn);
+      float idx = clamp(floor((du - 0.6) / 0.4 + 0.5), 0.0, 4.0);
+      float dc = 0.6 + idx * 0.4;
+      float e = length(vec2((du - dc) * hh / cm / 2.0, bv / 1.45));
+      float disc = (1.0 - smoothstep(0.94, 1.0, e)) * step(0.42, du) * ok;
+      vec3 dg = mix(W_GOLD_SH, W_GOLD, smoothstep(-1.0, -0.2, bv));
+      dg = mix(dg, W_GOLD_HI, smoothstep(0.5, 0.9, bv) * (1.0 - smoothstep(0.0, 0.5, (du - dc) * sign(bu) * -1.0)));
+      col = mix(col, dg, disc);
+      wInk = max(wInk, (1.0 - smoothstep(0.0, 0.06, abs(e - 1.0))) * step(0.42, du) * ok);
+      vec2 bq = vec2(bu * hh / cm, bv);
+      float bd = length(bq);
+      float buckle = (1.0 - smoothstep(2.9, 3.0, bd)) * ok * smoothstep(0.0, 0.25, facing);
+      vec3 bc = abs(bq.x) < abs(bq.y) * 0.72 ? W_RED : vec3(0.03, 0.02, 0.03);
+      bc = mix(bc, mix(W_GOLD, W_GOLD_HI, step(0.0, bv)), step(2.15, bd));
+      col = mix(col, bc, buckle);
+      wInk = max(wInk, buckle * (1.0 - smoothstep(hw2 - 0.5, hw2 + 0.5, min(abs(bd - 2.15), abs(bd - 2.95)) * cm)));
+    }
+  }
   if (uHideUpper > 0.5) {
     vec2 ppH = vec2(uv.x * uRes.x, (1.0 - uv.y) * uRes.y);
     float belowHip = smoothstep(-3.0, 3.0, dot(ppH - uHem.xy, uHem.zw)); // 1 below hips, 0 above
@@ -286,11 +450,12 @@ void main() {
   vec4 gym = (mU - mD) / 3.0;
   float line = iso(person, gxm.a, gym.a, hw2 * 1.45);
   line = max(line, iso(hair, gxm.r, gym.r, hw2 * 0.8));
-  line = max(line, iso(cloth, gxm.b, gym.b, hw2 * 0.8));
+  line = max(line, iso(cloth, gxm.b, gym.b, hw2 * 0.8) * (1.0 - max(suitAmt, bareAmt)));
 
   float edgeInk = smoothstep(0.26, 0.55, edge) * mix(0.08, 1.0, person) * (1.0 - 0.85 * hair) * (1.0 - 0.35 * cloth);
+  edgeInk *= 1.0 - 0.85 * max(suitAmt, bareAmt); // painted suit / bare neck: no creases from your real clothes
   if (uMode == 2) edgeInk *= person + (1.0 - uMaskOn);
-  float ink = max(line, edgeInk);
+  float ink = max(max(line, edgeInk), wInk);
   o = vec4(mix(col, INK, ink), 1.0);
 }`;
 
@@ -479,6 +644,12 @@ export class ToonRenderer {
     gl.uniform3fv(u.uLegR, b ? b.legR : [0, 0, 0]);
     gl.uniform4fv(u.uHem, b ? b.hem : [0, 1e6, 0, 1]);
     gl.uniform1f(u.uInk, opts.ink || 2.5);
+    const sf = opts.suit;
+    gl.uniform1i(u.uChar, opts.char || 0);
+    gl.uniform4f(u.uSuitA, sf ? sf.neck[0] : 0, sf ? sf.neck[1] : 0, sf ? sf.down[0] : 0, sf ? sf.down[1] : 1);
+    gl.uniform4f(u.uSuitB, sf ? sf.cm : this.h / 170, sf ? sf.front : 1, sf ? 1 : 0, sf && sf.belt ? 1 : 0);
+    gl.uniform4fv(u.uBelt, sf && sf.belt ? sf.belt : [0, 0, 1, 0]);
+    gl.uniform3fv(u.uFace, sf && sf.face ? sf.face : [0, 0, 0]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindVertexArray(null);

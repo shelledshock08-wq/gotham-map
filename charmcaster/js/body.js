@@ -151,6 +151,7 @@ export class Body {
 
   reset() {
     this.backHair.reset();
+    if (this.altHair) this.altHair.reset();
   }
 
   // Limb capsules + hem line for the toon shader (screen px).
@@ -323,8 +324,14 @@ export class Body {
     ctx.restore();
   }
 
-  // Seen from behind: her long hair over your back.
-  drawBackView(ctx, B, dt, lw) {
+  // Seen from behind: her long hair over your back. look = another character's back view
+  // ({ pal, strand(), cap }) or null for Charmcaster.
+  drawBackView(ctx, B, dt, lw, look = null) {
+    let pal = PAL, hairStrand = this.backHair, cap = [0, 3.3, -3.5, 9.8, 11.0, 10.2];
+    if (look) {
+      if (this.altLook !== look) { this.altLook = look; this.altHair = look.strand(); }
+      pal = look.pal; hairStrand = this.altHair; cap = look.cap;
+    }
     const a = smoothstep(-0.12, -0.42, B.front);
     if (a < 0.02) return;
     const { X, Y, V } = B;
@@ -346,20 +353,20 @@ export class Body {
     ctx.globalAlpha = a;
     ctx.lineJoin = 'round';
     // the back of her head: same hair volume as the front view
-    const e = projectEllipsoid(pose, 0, 3.3, -3.5, 9.8, 11.0, 10.2);
-    this.backHair.step(F);
-    this.backHair.draw(ctx, F);
+    const e = projectEllipsoid(pose, ...cap);
+    hairStrand.step(F);
+    hairStrand.draw(ctx, F);
     ctx.beginPath();
     ctx.ellipse(e.x, e.y, e.rx, e.ry, e.angle, 0, TAU);
-    ctx.fillStyle = PAL.hairShade;
+    ctx.fillStyle = pal.hairShade;
     ctx.fill();
     ctx.save();
     ctx.clip();
     ctx.beginPath();
     ctx.ellipse(e.x - e.rx * 0.08, e.y - e.ry * 0.06, e.rx * 0.94, e.ry * 0.95, e.angle, 0, TAU);
-    ctx.fillStyle = PAL.hair;
+    ctx.fillStyle = pal.hair;
     ctx.fill();
-    ctx.strokeStyle = PAL.hairDeep;
+    ctx.strokeStyle = pal.hairDeep;
     ctx.lineWidth = lw * 0.6;
     for (const k of [-0.5, 0, 0.5]) {
       ctx.beginPath();

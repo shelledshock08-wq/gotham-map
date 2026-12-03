@@ -314,7 +314,9 @@ export class Tracker {
 
   // Faces seen in the last frame or two, each with smoothed landmarks (normalized xyz).
   get faces() {
-    return this.slots.filter((f) => f.lm && (this.frameNo - f.lastFrame <= 1 || this.lastTs - f.lastTs < 200));
+    // hold a face through the frames where face detection is skipped (faceEvery), so on a slow
+    // device the head doesn't blink out between detections
+    return this.slots.filter((f) => f.lm && (this.frameNo - f.lastFrame <= this.faceEvery || this.lastTs - f.lastTs < 200));
   }
 
   // Data goes stale after a few frames *and* a few hundred ms, so slow devices

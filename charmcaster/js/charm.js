@@ -133,7 +133,8 @@ export class Strand {
     this.ready = false;
     this.stiff = opts.stiff || 0.18;
     this.tips = opts.tips || 3;
-    this.purpleAt = opts.purpleAt ?? 0.6;
+    this.purpleAt = opts.purpleAt ?? 0.6; // where the coloured tips start; null = no tips
+    this.pal = opts.pal || PAL;
   }
   reset() { this.ready = false; }
   step(F) {
@@ -189,6 +190,7 @@ export class Strand {
 }
 
 function drawRibbon(ctx, F, S, opt) {
+  const P = opt.pal;
   const n = S.length;
   const Lp = [], Rp = [], Tn = [];
   for (let i = 0; i < n; i++) {
@@ -238,14 +240,15 @@ function drawRibbon(ctx, F, S, opt) {
   ctx.save();
   outlinePath();
   ctx.closePath();
-  ctx.fillStyle = PAL.hair;
+  ctx.fillStyle = P.hair;
   ctx.fill();
   ctx.clip();
   shadePath();
-  ctx.fillStyle = PAL.hairShade;
+  ctx.fillStyle = P.hairShade;
   ctx.fill();
-  // purple tips below a zigzag
-  const i0 = Math.floor((n - 1) * opt.purpleAt);
+  // purple tips below a zigzag (skipped for single-colour hair)
+  const i0 = opt.purpleAt == null ? n - 1 : Math.floor((n - 1) * opt.purpleAt);
+  if (opt.purpleAt != null) {
   const c0 = S[i0], t0 = Tn[i0], w0 = c0[2] * 1.4;
   ctx.save();
   ctx.beginPath();
@@ -259,20 +262,32 @@ function drawRibbon(ctx, F, S, opt) {
   ctx.lineTo(f0[0], f0[1]);
   ctx.lineTo(f1[0], f1[1]);
   ctx.closePath();
-  ctx.fillStyle = PAL.purple;
+  ctx.fillStyle = P.purple;
   ctx.fill();
   ctx.clip();
   shadePath();
-  ctx.fillStyle = PAL.purpleShade;
+  ctx.fillStyle = P.purpleShade;
   ctx.fill();
   ctx.restore();
+  }
+  // a lighter streak along the lit edge (Widow's glossy hair)
+  if (P.hairHi) {
+    const a = Math.floor(n * 0.08), b = Math.floor(n * 0.55);
+    const hp = [], hw = [];
+    for (let i = a; i <= b; i++) {
+      const t = (i - a) / Math.max(1, b - a);
+      hp.push([S[i][0] - Tn[i][1] * S[i][2] * 0.5, S[i][1] + Tn[i][0] * S[i][2] * 0.5]);
+      hw.push(S[i][2] * 0.16 * Math.sin(Math.PI * t));
+    }
+    if (hp.length > 2) { taper(ctx, hp, hw); ctx.fillStyle = P.hairHi; ctx.fill(); }
+  }
   // one strand line in the white part
   const pts = [];
   for (let i = 1; i < i0; i++) pts.push([S[i][0] - Tn[i][1] * S[i][2] * 0.2, S[i][1] + Tn[i][0] * S[i][2] * 0.2]);
   if (pts.length > 1) {
     ctx.beginPath();
     smooth(ctx, pts, false);
-    ctx.strokeStyle = PAL.hairDeep;
+    ctx.strokeStyle = P.hairDeep;
     ctx.lineWidth = F.lw * 0.55;
     ctx.lineCap = 'round';
     ctx.stroke();
@@ -280,7 +295,7 @@ function drawRibbon(ctx, F, S, opt) {
   ctx.restore();
   // ink, open at the root where it grows out of the scalp
   outlinePath();
-  ctx.strokeStyle = PAL.ink;
+  ctx.strokeStyle = P.ink;
   ctx.lineWidth = F.lw;
   ctx.lineJoin = 'round';
   ctx.stroke();
@@ -300,6 +315,18 @@ const PART = [2.6, 12.0];
 
 export class Charm {
   constructor() {
+    this.pal = PAL;
+    // per-character drawing switches (a subclass overrides these)
+    this.look = {
+      swirl: true, // the curled marks under her eyes
+      glowEyes: true, // eyes glow while the spell is on
+      brow: [0.03, 0.07, 0.09, 0.1, 0.09], // brow half widths, outer -> inner (x head scale)
+      browLift: 0.12,
+      lidShadow: 'rgba(46, 19, 102, 0.32)',
+      lipLine: PAL.ink,
+      lipShine: true,
+      liner: 0.2, // extra lash-line thickness toward the outer corner
+    };
     this.strands = {
       left: new Strand(
         [[-7.1, 6.2, 0.2], [-7.8, 2.0, -0.2], [-8.1, -2.6, -0.4], [-8.2, -6.6, -0.6], [-8.0, -10.2, -0.8]],
@@ -471,7 +498,7 @@ export class Charm {
       const d = Math.hypot(ux, uy) || 1; ux /= d; uy /= d;
       const ax = -uy, ay = ux;
       ctx.save();
-      ctx.strokeStyle = PAL.skinDeep;
+      ctx.strokeStyle = this.pal.skinDeep;
       ctx.globalAlpha = Math.min(0.5, (furrow - 0.2) * 0.9);
       ctx.lineWidth = F.lw * 0.9; ctx.lineCap = 'round';
       for (const sgn of [-1, 1]) {
@@ -501,19 +528,19 @@ export class Charm {
     ctx.save();
     ctx.beginPath();
     smooth(ctx, oval, true);
-    ctx.fillStyle = PAL.skinShade;
+    ctx.fillStyle = this.pal.skinShade;
     ctx.fill();
     ctx.clip();
     const lit = rotate(F.pose, -0.32, 0.22, 0);
     ctx.translate(lit[0] * F.s, lit[1] * F.s);
     ctx.beginPath();
     smooth(ctx, oval, true);
-    ctx.fillStyle = PAL.skin;
+    ctx.fillStyle = this.pal.skin;
     ctx.fill();
     ctx.restore();
     ctx.beginPath();
     smooth(ctx, oval, true);
-    ctx.strokeStyle = PAL.ink;
+    ctx.strokeStyle = this.pal.ink;
     ctx.lineWidth = F.lw;
     ctx.stroke();
   }
@@ -550,25 +577,25 @@ export class Charm {
     ctx.save();
     ctx.beginPath();
     smooth(ctx, sclera, true);
-    ctx.fillStyle = PAL.sclera;
+    ctx.fillStyle = this.pal.sclera;
     ctx.fill();
     ctx.clip();
-    const glow = this.spell;
+    const glow = this.look.glowEyes ? this.spell : 0;
     ctx.beginPath();
     ctx.arc(ic[0], ic[1], ir, 0, TAU);
-    ctx.fillStyle = glow > 0.05 ? mixColor(PAL.iris, PAL.magicHot, glow) : PAL.iris;
+    ctx.fillStyle = glow > 0.05 ? mixColor(this.pal.iris, this.pal.magicHot, glow) : this.pal.iris;
     ctx.fill();
     ctx.lineWidth = ir * 0.22;
-    ctx.strokeStyle = glow > 0.05 ? mixColor(PAL.irisDeep, '#ffffff', glow * 0.6) : PAL.irisDeep;
+    ctx.strokeStyle = glow > 0.05 ? mixColor(this.pal.irisDeep, '#ffffff', glow * 0.6) : this.pal.irisDeep;
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(ic[0], ic[1], ir * 0.42, 0, TAU);
-    ctx.fillStyle = glow > 0.05 ? mixColor(PAL.pupil, '#ffffff', glow) : PAL.pupil;
+    ctx.fillStyle = glow > 0.05 ? mixColor(this.pal.pupil, '#ffffff', glow) : this.pal.pupil;
     ctx.fill();
     // lid shadow
     ctx.beginPath();
     smooth(ctx, up, false);
-    ctx.strokeStyle = 'rgba(46, 19, 102, 0.32)';
+    ctx.strokeStyle = this.look.lidShadow;
     ctx.lineWidth = s * 0.55;
     ctx.stroke();
     ctx.restore();
@@ -578,7 +605,7 @@ export class Charm {
     const band = [];
     for (let i = n - 1; i >= 0; i--) {
       const t = 1 - i / (n - 1); // 0 inner .. 1 outer
-      const th = s * (0.07 + 0.2 * t * t);
+      const th = s * (0.07 + this.look.liner * t * t);
       band.push([up[i][0] + vx * th, up[i][1] + vy * th]);
     }
     const tip = [up[0][0] + ux * s * 0.75 + vx * s * 0.42, up[0][1] + uy * s * 0.75 + vy * s * 0.42];
@@ -587,11 +614,11 @@ export class Charm {
     ctx.lineTo(tip[0], tip[1]);
     smooth(ctx, band.slice().reverse(), false, false);
     ctx.closePath();
-    ctx.fillStyle = PAL.ink;
+    ctx.fillStyle = this.pal.ink;
     ctx.fill();
     ctx.beginPath();
     smooth(ctx, up, false);
-    ctx.strokeStyle = PAL.ink;
+    ctx.strokeStyle = this.pal.ink;
     ctx.lineWidth = F.lw;
     ctx.stroke();
     // lower lid line (outer 80%)
@@ -613,10 +640,12 @@ export class Charm {
       ctx.stroke();
     }
     // brow: thin arch, thicker toward the nose
-    const brow = E.brow.map((i) => [X[i] + vx * s * 0.12, Y[i] + vy * s * 0.12]);
-    taper(ctx, brow, [0.03, 0.07, 0.09, 0.1, 0.09].map((w) => w * s));
-    ctx.fillStyle = PAL.ink;
+    const lift = this.look.browLift;
+    const brow = E.brow.map((i) => [X[i] + vx * s * lift, Y[i] + vy * s * lift]);
+    taper(ctx, brow, this.look.brow.map((w) => w * s));
+    ctx.fillStyle = this.pal.ink;
     ctx.fill();
+    if (!this.look.swirl) return;
     // her swirl mark under the eye
     const base = tf(X[E.lowMid], Y[E.lowMid], 0.55 + 0.45 * open);
     const m = (a, b) => [base[0] + ux * a * s - vx * b * s, base[1] + uy * a * s - vy * b * s];
@@ -645,7 +674,7 @@ export class Charm {
     ctx.quadraticCurveTo(c[0], c[1], p1[0], p1[1]);
     const hook = mix2(sub, near, 0.12);
     ctx.quadraticCurveTo(lerp(p1[0], hook[0], 0.5), lerp(p1[1], hook[1], 0.5) + s * 0.12, hook[0], hook[1]);
-    ctx.strokeStyle = PAL.ink;
+    ctx.strokeStyle = this.pal.ink;
     ctx.lineWidth = F.lw * 0.75;
     ctx.stroke();
     const n0 = mix2(sub, near, 0.42), n1 = mix2(sub, near, 0.85);
@@ -678,7 +707,7 @@ export class Charm {
       ctx.save();
       ctx.beginPath();
       smooth(ctx, inner, true);
-      ctx.fillStyle = PAL.mouth;
+      ctx.fillStyle = this.pal.mouth;
       ctx.fill();
       ctx.clip();
       const iu = LIP_IN_U.map(tf);
@@ -687,7 +716,7 @@ export class Charm {
       smooth(ctx, iu, false);
       smooth(ctx, iu.slice().reverse().map((p) => [p[0] + vx * drop, p[1] + vy * drop]), false, false);
       ctx.closePath();
-      ctx.fillStyle = PAL.teeth;
+      ctx.fillStyle = this.pal.teeth;
       ctx.fill();
       if (gap > 0.33) {
         const il = LIP_IN_L.map(tf);
@@ -700,7 +729,7 @@ export class Charm {
         const tb = tf(14);
         ctx.beginPath();
         ctx.ellipse(tb[0] - vx * s * 0.2, tb[1] - vy * s * 0.2, s * 1.02, s * 0.46, Math.atan2(uy, ux), 0, TAU);
-        ctx.fillStyle = PAL.tongue;
+        ctx.fillStyle = this.pal.tongue;
         ctx.fill();
       }
       ctx.restore();
@@ -708,18 +737,21 @@ export class Charm {
     ctx.beginPath();
     smooth(ctx, outer, true);
     if (gap > 0.12) smooth(ctx, inner, true);
-    ctx.fillStyle = PAL.lips;
+    ctx.fillStyle = this.pal.lips;
     ctx.fill('evenodd');
-    ctx.strokeStyle = PAL.ink;
+    ctx.strokeStyle = this.look.lipLine;
     ctx.lineWidth = F.lw * 0.8;
     ctx.stroke();
+    this.drawLipDetail(ctx, F, tf, ux, uy, gap);
     // the little purple shine on her lower lip
-    const lo = tf(17), li = tf(14);
-    const hx = lerp(lo[0], li[0], 0.5) - ux * s * 0.55, hy = lerp(lo[1], li[1], 0.5) - uy * s * 0.55;
-    ctx.beginPath();
-    ctx.ellipse(hx, hy, s * 0.17, s * 0.1, Math.atan2(uy, ux), 0, TAU);
-    ctx.fillStyle = PAL.lipHi;
-    ctx.fill();
+    if (this.look.lipShine) {
+      const lo = tf(17), li = tf(14);
+      const hx = lerp(lo[0], li[0], 0.5) - ux * s * 0.55, hy = lerp(lo[1], li[1], 0.5) - uy * s * 0.55;
+      ctx.beginPath();
+      ctx.ellipse(hx, hy, s * 0.17, s * 0.1, Math.atan2(uy, ux), 0, TAU);
+      ctx.fillStyle = this.pal.lipHi;
+      ctx.fill();
+    }
 
     // tongue tracing: when you stick your tongue out, hers extends out of the mouth (MediaPipe
     // has no tongue landmarks, so this rides the tongueOut expression, not the exact shape).
@@ -731,8 +763,8 @@ export class Charm {
       const tip = [base[0] + vx * len, base[1] + vy * len];
       ctx.save();
       ctx.lineJoin = 'round';
-      ctx.fillStyle = PAL.tongue;
-      ctx.strokeStyle = PAL.ink;
+      ctx.fillStyle = this.pal.tongue;
+      ctx.strokeStyle = this.pal.ink;
       ctx.lineWidth = F.lw * 0.8;
       ctx.beginPath();
       ctx.moveTo(base[0] - ux * wid, base[1] - uy * wid);
@@ -741,7 +773,7 @@ export class Charm {
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.strokeStyle = PAL.mouth;
+      ctx.strokeStyle = this.pal.mouth;
       ctx.lineWidth = F.lw * 0.7;
       ctx.beginPath();
       ctx.moveTo(base[0] + vx * len * 0.2, base[1] + vy * len * 0.2);
@@ -751,21 +783,24 @@ export class Charm {
     }
   }
 
+  // hook for subclasses: extra lip shading (Charmcaster has none)
+  drawLipDetail() {}
+
   drawCap(ctx, F) {
     const e = projectEllipsoid(F.pose, 0, 3.3, -3.5, 9.8, 11.0, 10.2);
     ctx.save();
     ctx.beginPath();
     ctx.ellipse(e.x, e.y, e.rx, e.ry, e.angle, 0, TAU);
-    ctx.fillStyle = PAL.hairShade;
+    ctx.fillStyle = this.pal.hairShade;
     ctx.fill();
     ctx.clip();
     const lit = rotate(F.pose, -1.1, 0.7, 0);
     ctx.beginPath();
     ctx.ellipse(e.x + lit[0] * F.s, e.y + lit[1] * F.s, e.rx * 0.97, e.ry * 0.97, e.angle, 0, TAU);
-    ctx.fillStyle = PAL.hair;
+    ctx.fillStyle = this.pal.hair;
     ctx.fill();
     // strands sweeping out of the part
-    ctx.strokeStyle = PAL.hairDeep;
+    ctx.strokeStyle = this.pal.hairDeep;
     ctx.lineWidth = F.lw * 0.6;
     const strands = [
       [[2.6, 13.4, -1.2], [-3.5, 12.6, 1.0], [-8.6, 8.0, -0.8]],
@@ -798,9 +833,9 @@ export class Charm {
       path.lineTo(b[0], b[1]);
     }
     ctx.lineWidth = F.lw;
-    ctx.strokeStyle = PAL.hairShade;
+    ctx.strokeStyle = this.pal.hairShade;
     ctx.stroke(soft);
-    ctx.strokeStyle = PAL.ink;
+    ctx.strokeStyle = this.pal.ink;
     ctx.stroke(hard);
   }
 
@@ -843,7 +878,7 @@ export class Charm {
     ctx.beginPath();
     this.traceBang(ctx, F, path);
     ctx.closePath();
-    ctx.fillStyle = PAL.skinShade;
+    ctx.fillStyle = this.pal.skinShade;
     ctx.fill();
     ctx.restore();
   }
@@ -880,11 +915,11 @@ export class Charm {
     ctx.beginPath();
     this.traceBang(ctx, F, path);
     ctx.closePath();
-    ctx.fillStyle = PAL.hair;
+    ctx.fillStyle = this.pal.hair;
     ctx.fill();
     ctx.clip();
     shadeHalves();
-    ctx.fillStyle = PAL.hairShade;
+    ctx.fillStyle = this.pal.hairShade;
     ctx.fill();
     // purple below a zigzag that crosses every lock
     ctx.save();
@@ -901,11 +936,11 @@ export class Charm {
     ctx.lineTo(r[0], r[1]);
     ctx.lineTo(l[0], l[1]);
     ctx.closePath();
-    ctx.fillStyle = PAL.purple;
+    ctx.fillStyle = this.pal.purple;
     ctx.fill();
     ctx.clip();
     shadeHalves();
-    ctx.fillStyle = PAL.purpleShade;
+    ctx.fillStyle = this.pal.purpleShade;
     ctx.fill();
     ctx.restore();
     ctx.restore();
@@ -913,7 +948,7 @@ export class Charm {
     // ink: the jagged edge and the gaps between locks (no line where it joins the cap)
     ctx.beginPath();
     this.traceBang(ctx, F, path, false);
-    ctx.strokeStyle = PAL.ink;
+    ctx.strokeStyle = this.pal.ink;
     ctx.lineWidth = F.lw;
     ctx.stroke();
     const part = project(F.pose, ...H(PART[0], PART[1], 0.8));
@@ -944,9 +979,9 @@ export class Charm {
     ctx.quadraticCurveTo(c3[0], c3[1], lobe[0], lobe[1]);
     ctx.quadraticCurveTo(c4[0], c4[1], bot[0], bot[1]);
     ctx.closePath();
-    ctx.fillStyle = PAL.skin;
+    ctx.fillStyle = this.pal.skin;
     ctx.fill();
-    ctx.strokeStyle = PAL.ink;
+    ctx.strokeStyle = this.pal.ink;
     ctx.lineWidth = F.lw;
     ctx.stroke();
     // inner fold
@@ -956,7 +991,7 @@ export class Charm {
     ctx.quadraticCurveTo(lerp(i0[0], i1[0], 0.5), lerp(i0[1], i1[1], 0.5), i1[0], i1[1]);
     ctx.quadraticCurveTo(ic[0], ic[1], i2[0], i2[1]);
     ctx.closePath();
-    ctx.fillStyle = PAL.skinShade;
+    ctx.fillStyle = this.pal.skinShade;
     ctx.fill();
     ctx.lineWidth = F.lw * 0.6;
     ctx.stroke();
@@ -968,15 +1003,15 @@ export class Charm {
       const ra = F.s * 0.5, rb = F.s * 0.22;
       ctx.beginPath();
       ctx.ellipse(c[0], c[1], ra, rb, ang, 0, TAU);
-      ctx.strokeStyle = PAL.ink;
+      ctx.strokeStyle = this.pal.ink;
       ctx.lineWidth = F.s * 0.3 + F.lw;
       ctx.stroke();
-      ctx.strokeStyle = PAL.gold;
+      ctx.strokeStyle = this.pal.gold;
       ctx.lineWidth = F.s * 0.3;
       ctx.stroke();
       ctx.beginPath();
       ctx.ellipse(c[0], c[1], ra, rb, ang, Math.PI * 1.1, Math.PI * 1.6);
-      ctx.strokeStyle = PAL.goldHi;
+      ctx.strokeStyle = this.pal.goldHi;
       ctx.lineWidth = F.s * 0.1;
       ctx.stroke();
     }
@@ -994,47 +1029,47 @@ export class Charm {
       ctx.closePath();
       ctx.fillStyle = fill;
       ctx.fill();
-      ctx.strokeStyle = PAL.ink;
+      ctx.strokeStyle = this.pal.ink;
       ctx.lineWidth = F.lw;
       ctx.stroke();
     };
     // black high neck
-    poly([[-3.4, -0.6], [-3.3, 2.4], [0, 2.9], [3.3, 2.4], [3.4, -0.6], [0, -4.2]], PAL.black);
+    poly([[-3.4, -0.6], [-3.3, 2.4], [0, 2.9], [3.3, 2.4], [3.4, -0.6], [0, -4.2]], this.pal.black);
     ctx.beginPath();
     const h0 = B(-2.6, 2.0), h1 = B(-2.4, -0.8);
     ctx.moveTo(h0[0], h0[1]);
     ctx.lineTo(h1[0], h1[1]);
-    ctx.strokeStyle = PAL.blackHi;
+    ctx.strokeStyle = this.pal.blackHi;
     ctx.lineWidth = F.lw * 1.4;
     ctx.stroke();
     // collar flaps
     for (const sg of [-1, 1]) {
       const m = (pts) => pts.map(([x, y]) => [x * sg, y]);
-      poly(m([[1.3, -4.8], [3.6, 0.6], [4.3, 5.6], [8.9, 9.8], [7.7, 3.6], [11.4, -1.8], [6.4, -4.4]]), PAL.magenta);
-      poly(m([[3.6, 0.6], [4.3, 5.6], [8.9, 9.8], [6.4, 3.2], [4.9, 0.2]]), PAL.magentaShade);
+      poly(m([[1.3, -4.8], [3.6, 0.6], [4.3, 5.6], [8.9, 9.8], [7.7, 3.6], [11.4, -1.8], [6.4, -4.4]]), this.pal.magenta);
+      poly(m([[3.6, 0.6], [4.3, 5.6], [8.9, 9.8], [6.4, 3.2], [4.9, 0.2]]), this.pal.magentaShade);
       ctx.beginPath();
       const a = B(8.2 * sg, 2.6), b = B(10.2 * sg, -1.4);
       ctx.moveTo(a[0], a[1]);
       ctx.lineTo(b[0], b[1]);
-      ctx.strokeStyle = PAL.magentaLight;
+      ctx.strokeStyle = this.pal.magentaLight;
       ctx.lineWidth = F.lw * 1.2;
       ctx.stroke();
     }
     // brooch: gold shield with a magenta gem
     const shield = (k) => [[0, 1.2 * k], [1.05 * k, 0.8 * k], [1.2 * k, -0.15 * k], [0, -1.65 * k], [-1.2 * k, -0.15 * k], [-1.05 * k, 0.8 * k]]
       .map(([x, y]) => [x, y - 3.0]);
-    poly(shield(1), PAL.gold);
-    poly(shield(0.66), PAL.gem);
+    poly(shield(1), this.pal.gold);
+    poly(shield(0.66), this.pal.gem);
     const g0 = B(-0.35, -2.55);
     ctx.beginPath();
     ctx.ellipse(g0[0], g0[1], s * 0.28, s * 0.16, th - 0.6, 0, TAU);
-    ctx.fillStyle = PAL.gemHi;
+    ctx.fillStyle = this.pal.gemHi;
     ctx.fill();
     ctx.beginPath();
     const d0 = B(0.75, -2.7), d1 = B(0, -3.95);
     ctx.moveTo(d0[0], d0[1]);
     ctx.lineTo(d1[0], d1[1]);
-    ctx.strokeStyle = PAL.gemDeep;
+    ctx.strokeStyle = this.pal.gemDeep;
     ctx.lineWidth = F.lw;
     ctx.stroke();
   }
@@ -1149,6 +1184,8 @@ export class Charm {
     ctx.restore();
   }
 }
+
+export { smooth, taper, catmull, mix2, H, headZ, EYES, OVAL, mixColor, LIP_OUT_U, LIP_IN_U };
 
 function hexToRgb(h) {
   const v = parseInt(h.slice(1), 16);
