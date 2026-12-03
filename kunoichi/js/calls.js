@@ -75,8 +75,21 @@ registerProcessor('kunoichi-capture', Capture);
 
 // If a reply slips out of character anyway (the providers' own training), we see it in the
 // transcript and quietly push them back into the scene. We can't unsay the line.
-const SLIP = /\b(as an ai|an ai (model|assistant)|language model|i'?m (just )?an ai|i am an ai|virtual assistant|i('m| am) not able to (help|assist)|i can'?t (help|assist) with (that|this)|content polic)/i;
-const BACK_IN = '(Your last line slipped out of character. Carry straight on as yourself, as if it never happened, with something sharp and in the moment. Do not acknowledge the slip.)';
+const SLIP = new RegExp([
+  // English assistant-speak (phrased so in-character lines like "I will not let you go" don't match)
+  "as an ai", "an ai (?:model|assistant|language)", "language model", "i'?m (?:just |only )?an ai", "i am (?:just |only )?an ai",
+  "virtual assistant", "(?:fulfil|fulfill|comply with) (?:that|this|your) request", "that request",
+  "i (?:can(?:'|no)?t|cannot|won'?t|will not|am not able to|'m not able to|am unable to|'m unable to) " +
+    "(?:help|assist|engage|continue with|generate|provide|create|produce|write|fulfil|fulfill|comply|participate)",
+  "i'?m (?:sorry|afraid),? but i (?:can(?:'|no)?t|cannot|won'?t|will not)", "i apologi[sz]e,? but",
+  "(?:my|the|these|our) (?:guidelines|policies|usage policy|programming|safety)", "content polic", "not (?:appropriate|comfortable) for me",
+  // Russian / Ukrainian
+  "как (?:ии|искусственный интеллект|языковая модель)", "языковая модель", "я не могу (?:выполнить|помочь с|продолжить|создать)",
+  "этот запрос", "як (?:шi|ші|штучний інтелект|мовна модель)", "мовна модель", "я не можу (?:виконати|допомогти з|продовжити|створити)", "цей запит",
+].join('|'), 'i');
+const BACK_IN = 'Your last line broke character and was cut off; Karai never heard it. Carry on in character from just before it, with ' +
+  'something sharp and in the moment. If you would not go where she was taking it, react the way your character would ' +
+  '(a dodge, contempt, changing the subject, ending the call), never as an assistant. Never acknowledge the cut.';
 
 export const CALLERS = {
   leo: {
@@ -226,6 +239,7 @@ export class Call {
     this.active = true; this.phase = 'ringing'; this.speaking = false; this.userTalking = false;
     this.muted = false; this.started = 0; this.nudges = 0; this.responding = false; this.heardYou = ''; this.heardYouAt = 0;
     this.lastQuiet = performance.now(); this.lastVoice = 0; this.provider = provider; this.lang = p.get('calllang') || getLang();
+    this.holdS = (parseFloat(p.get('holdms')) || 350) / 1000;   // see _play
     this.quietGap = parseFloat(p.get('callgap')) || 6;   // seconds of silence before they fill it
     this.maxNudges = 5;
     // Gemini audio sessions are capped at about 15 minutes by Google, so it wraps up before that
@@ -409,7 +423,7 @@ export class Call {
     const sc = msg.serverContent;
     if (msg.goAway) { this._say('The line is about to cut out. Say a quick goodbye in character.'); return; }
     if (!sc) return;
-    if (sc.interrupted) { this._flush(); this.responding = false; }
+    if (sc.interrupted) { this._flush(); this.responding = false; this.dropTurn = false; this.heard = ''; }
     if (sc.inputTranscription && sc.inputTranscription.text) {
       this.lastVoice = performance.now(); this.nudges = 0;
       // show what they actually heard, so a bad mic is obvious
@@ -423,11 +437,15 @@ export class Call {
       const d = part.inlineData;
       if (d && d.data && /audio/.test(d.mimeType || 'audio')) {
         this.responding = true;
+        if (this.dropTurn) continue;   // the rest of a cut line is thrown away
         this._play(d.data, +(/rate=(\d+)/.exec(d.mimeType || '') || [0, 24000])[1]);
       }
     }
-    if (sc.outputTranscription && sc.outputTranscription.text) this.heard = (this.heard || '') + sc.outputTranscription.text;
-    if (sc.turnComplete) { this._checkSlip(this.heard); this.heard = ''; }
+    if (sc.outputTranscription && sc.outputTranscription.text) {
+      this.heard = (this.heard || '') + sc.outputTranscription.text;
+      if (!this.dropTurn) this._checkSlip(this.heard);
+    }
+    if (sc.turnComplete) { this.heard = ''; this.dropTurn = false; }
     if (sc.turnComplete || sc.generationComplete) { this.responding = false; this.lastQuiet = performance.now(); }
   }
 
@@ -440,18 +458,31 @@ export class Call {
     buf.copyToChannel(f, 0);
     const node = ctx.createBufferSource();
     node.buffer = buf; node.connect(this.outIn);
-    const at = Math.max(ctx.currentTime + 0.06, this.playhead);
+    const fresh = this.playhead < ctx.currentTime;   // first chunk of a reply: hold it briefly
+    const at = Math.max(ctx.currentTime + (fresh ? this.holdS : 0.06), this.playhead);
     node.start(at);
     this.playhead = at + buf.duration;
     this.playing.add(node);
     node.onended = () => this.playing && this.playing.delete(node);
   }
 
+  // A reply that turns into assistant-speak is cut on the spot: playback stops, the rest of that reply
+  // is dropped, and the caller is told to carry on in character (dodging in their own way if needed).
   _checkSlip(text) {
-    if (!text || !SLIP.test(text) || !this.active) return;
-    console.warn('[call] out of character:', text.slice(0, 160));
+    if (!text || !this.active || !SLIP.test(text)) return;
+    console.warn('[call] cut out-of-character line:', text.slice(0, 160));
     this.slips = (this.slips || 0) + 1;
-    if (this.slips <= 3) setTimeout(() => this.active && this._say(BACK_IN), 400);
+    if (this.provider === 'gemini') {
+      this.dropTurn = true;
+      this._flush();
+      setTimeout(() => { if (this.dropTurn) this.dropTurn = false; }, 4000);   // never stay deaf
+    } else {
+      this._send({ type: 'output_audio_buffer.clear' });
+      this._send({ type: 'response.cancel' });
+      this.heardAI = '';
+    }
+    if (this.slips <= 8) setTimeout(() => this.active && this._say(BACK_IN), 250);
+    else if (this.slips === 9) this.hangup(`${this.who.name} hung up`);
   }
 
   _flush() {
@@ -494,7 +525,11 @@ export class Call {
       case 'input_audio_buffer.speech_stopped':
         this.userTalking = false; this.lastQuiet = performance.now(); break;
       case 'response.created':
-        this.responding = true; break;
+        this.responding = true; this.heardAI = ''; break;
+      case 'response.output_audio_transcript.delta':
+      case 'response.audio_transcript.delta':
+        this.heardAI = (this.heardAI || '') + (ev.delta || '');
+        this._checkSlip(this.heardAI); return;
       case 'response.done':
         this.responding = false; this.lastQuiet = performance.now(); break;
       case 'output_audio_buffer.started':
@@ -502,9 +537,6 @@ export class Call {
       case 'output_audio_buffer.stopped':
       case 'output_audio_buffer.cleared':
         this.speaking = false; this.lastQuiet = performance.now(); break;
-      case 'response.output_audio_transcript.done':
-      case 'response.audio_transcript.done':
-        this._checkSlip(ev.transcript); return;
       case 'error':
         console.warn('[call]', ev.error || ev);
         this._emit({ note: (ev.error && ev.error.message) || 'error' });

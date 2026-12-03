@@ -138,9 +138,20 @@ Both providers:
 - Immersion rules (the user asked for no "as an AI" talk): the callers never step out of the story,
   never mention AI, policies or "the user", never add disclaimers or moralise, and keep their real edges
   (swearing, threats, cruelty, violence in the story). Flirting is fine; anything sexual stays implied,
-  never explicit. If a reply slips anyway, the transcript is checked against `SLIP` (Gemini
-  `outputAudioTranscription`, OpenAI `response.output_audio_transcript.done`), and the caller gets a
-  stage note to carry on in character (at most 3 times per call).
+  never explicit.
+- Assistant-speak is cut live (v9, the user asked to "completely remove" lines like "as an AI I cannot" /
+  "I will not fulfil that request"). The caller's transcript is checked against `SLIP` (English, Russian
+  and Ukrainian refusal/AI phrasings, worded so in-character lines like "I will not let you go" pass)
+  as it streams: Gemini `outputTranscription` chunks, OpenAI `response.output_audio_transcript.delta`.
+  On a match, Gemini playback is flushed and the rest of that reply's audio is dropped (`dropTurn`,
+  cleared on `turnComplete`/`interrupted` or after 4 s); OpenAI gets `output_audio_buffer.clear` and
+  `response.cancel`. Then a director note tells the caller to carry on in character and, if it won't go
+  there, dodge the way the character would. After 9 cuts in one call the caller hangs up. The first chunk
+  of each Gemini reply is held 350 ms (`?holdms=`) so the transcript can catch an opening slip before it's
+  heard; a word or two can still get through when the transcript lags the audio. The provider's own hard
+  blocks can't be removed, only replaced by the character dodging.
+  Tested with a fake Gemini that streams a refusal transcript mid-reply: one chunk played, then the
+  flush, the other three chunks dropped, and the note sent (`scratchpad/sliptest.cjs` pattern).
 - Testing: both were checked headlessly against stand-ins (a fake Gemini socket that sends real
   PCM, and a fake WebRTC peer). Neither was checked against the real services, because the build
   container can't reach Google or OpenAI. A failure shows a toast; the console logs each model it tried.
