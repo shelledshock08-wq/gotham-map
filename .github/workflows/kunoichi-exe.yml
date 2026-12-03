@@ -1,0 +1,40 @@
+name: Authentic Kunoichi (Windows exe)
+
+on:
+  push:
+    paths:
+      - 'kunoichi/**'
+      - '.github/workflows/kunoichi-exe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: kunoichi/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: node fetch-assets.mjs
+      - run: npx electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AuthenticKunoichi
+          path: kunoichi/desktop/dist/AuthenticKunoichi-Setup.exe
+      - name: Attach to the kunoichi-latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Download AuthenticKunoichi-Setup.exe and double-click it: it installs in a few seconds (no admin rights needed), adds a desktop shortcut and opens the lens. If the window stays dark, wait 20 seconds for the safe graphics prompt or press F9. Built from $GITHUB_SHA."
+          gh release view kunoichi-latest >/dev/null 2>&1 || \
+            gh release create kunoichi-latest --target "$GITHUB_SHA" --title "Authentic Kunoichi" --notes "$NOTES"
+          gh release edit kunoichi-latest --notes "$NOTES"
+          gh release upload kunoichi-latest dist/AuthenticKunoichi-Setup.exe --clobber

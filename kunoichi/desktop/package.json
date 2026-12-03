@@ -1,0 +1,65 @@
+{
+  "name": "authentic-kunoichi",
+  "productName": "Authentic Kunoichi",
+  "version": "1.1.0",
+  "description": "Live camera lens that turns you into Karai - unofficial fan project",
+  "main": "main.js",
+  "author": "shelledshock08-wq",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "assets": "node fetch-assets.mjs",
+    "start": "node fetch-assets.mjs && electron .",
+    "dist:win": "node fetch-assets.mjs && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "26.17.0"
+  },
+  "build": {
+    "appId": "com.fanlens.kunoichi",
+    "productName": "Authentic Kunoichi",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "..",
+        "to": "lens",
+        "filter": [
+          "index.html",
+          "manifest.webmanifest",
+          "js/**/*",
+          "icons/**/*",
+          "vendor/tasks-vision/vision_bundle.mjs",
+          "vendor/tasks-vision/wasm/vision_wasm_internal.*",
+          "vendor/models/face_landmarker.task",
+          "vendor/models/selfie_multiclass_256x256.tflite",
+          "vendor/models/pose_landmarker_full.task"
+        ]
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "../icons/icon-512.png"
+    },
+    "electronLanguages": [
+      "en-US"
+    ],
+    "compression": "maximum",
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Authentic Kunoichi",
+      "artifactName": "AuthenticKunoichi-Setup.exe"
+    }
+  }
+}

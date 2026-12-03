@@ -10,3 +10,6 @@ charmcaster/vendor/
 # test images and screenshots for charmcaster/tools/still.cjs
 charmcaster/tools/testmedia/
 charmcaster/tools/*.png
+kunoichi/vendor/
+kunoichi/tools/testmedia/
+kunoichi/tools/*.png
