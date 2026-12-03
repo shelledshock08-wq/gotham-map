@@ -359,6 +359,7 @@ export class Call {
   _send(obj) { if (this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify(obj)); }
 
   _say(note) {
+    this.lastQuiet = performance.now();   // the silence clock restarts whenever we prompt them
     if (this.provider === 'gemini') {
       if (this.ws && this.ws.readyState === 1) {
         this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: note.startsWith('(') ? note : `(${note})` }] }], turnComplete: true } }));
@@ -373,7 +374,7 @@ export class Call {
 
   _connected() {
     if (this.stopRing) { this.stopRing(); this.stopRing = null; }
-    this.phase = 'live'; this.started = performance.now();
+    this.phase = 'live'; this.started = this.lastQuiet = performance.now();
     this._emit();
     this._say(this.who.open);
     this.timer = setInterval(() => this._tick(), 500);
