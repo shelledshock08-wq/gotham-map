@@ -22,7 +22,7 @@ CI uploads every build to the release `kunoichi-latest`:
   all yours.
 - **Body:** your own clothes, cartooned in their own colours. Press **A** (or tap the "Karai" chip)
   to turn them into her black bodysuit and silver armour instead.
-- **Smoke bomb:** raise your eyebrows, or hold the **X** key.
+- **Smoke bomb:** puff your cheeks out for a moment, or hold the **X** key.
 - **Blade trails:** swing a hand fast and a silver slash follows it.
 - **Voice:** **V** (use headphones). It is lower and cooler than Charmcaster's (`?vp=0.36`).
 - **Backgrounds:** comic, night city, dojo, or off (← / → or swipe).

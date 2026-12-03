@@ -33,13 +33,15 @@ const EYES = [
     upper: [33, 246, 161, 160, 159, 158, 157, 173, 133],
     lower: [33, 7, 163, 144, 145, 153, 154, 155, 133],
     iris: 468, ring: [469, 470, 471, 472], outer: 33, inner: 133, lowMid: 145,
-    brow: [70, 63, 105, 66, 107], blink: 'eyeBlinkRight', wide: 'eyeWideRight', mole: true,
+    brow: [70, 63, 105, 66, 107], blink: 'eyeBlinkRight', wide: 'eyeWideRight', squint: 'eyeSquintRight',
+    browDown: 'browDownRight', browOuter: 'browOuterUpRight', mole: true,
   },
   { // subject's left eye
     upper: [263, 466, 388, 387, 386, 385, 384, 398, 362],
     lower: [263, 249, 390, 373, 374, 380, 381, 382, 362],
     iris: 473, ring: [474, 475, 476, 477], outer: 263, inner: 362, lowMid: 374,
-    brow: [300, 293, 334, 296, 336], blink: 'eyeBlinkLeft', wide: 'eyeWideLeft', mole: false,
+    brow: [300, 293, 334, 296, 336], blink: 'eyeBlinkLeft', wide: 'eyeWideLeft', squint: 'eyeSquintLeft',
+    browDown: 'browDownLeft', browOuter: 'browOuterUpLeft', mole: false,
   },
 ];
 const LIP_OUT_U = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291];
@@ -268,8 +270,8 @@ const BANG_TOP = [[8.9, 5.4], [8.0, 9.8], [3.6, 12.6], [-2.4, 12.4], [-7.6, 10.0
 // lower edge, her right -> her left: sharp tips (t) and notches (n). Tips stop at the brows;
 // the middle one dips to the bridge of the nose.
 const BANG_EDGE = [
-  ['t', -9.4, 1.8], ['n', -5.0, 7.2], ['t', -0.6, 2.3], ['n', 1.6, 6.4], ['t', 3.2, 4.9],
-  ['n', 5.0, 7.2], ['t', 9.2, 2.2],
+  ['t', -9.6, 1.6], ['n', -2.4, 8.2], ['t', -0.4, 2.8], ['n', 1.3, 7.8], ['t', 2.7, 5.9],
+  ['n', 3.6, 8.3], ['t', 9.5, 1.9],
 ];
 const PART = [2.4, 12.6];
 
@@ -324,12 +326,14 @@ export class Karai {
     F.lw = Math.max(1.6, F.s * 0.11);
     for (const k in this.strands) this.strands[k].step(F);
 
-    // smoke bomb: raise both eyebrows (or hold X)
-    const brow = (F.bs('browInnerUp') + 0.5 * (F.bs('browOuterUpLeft') + F.bs('browOuterUpRight'))) / 2;
-    const up = brow > 0.38;
+    // smoke bomb: puff your cheeks out for a moment (or hold X). Not the brows: her surprised,
+    // sceptical and sad faces all raise them, and those must never set it off.
     const t = F.time || 0;
-    if ((up && !this.raised && t - this.lastBomb > 1.2) || (F.forceSpell && t - this.lastBomb > 2.4)) this.bomb(F);
-    this.raised = up;
+    const puff = F.bs('cheekPuff') > 0.45;
+    this.puffFor = puff ? (this.puffFor || 0) + F.dt : 0;
+    const go = this.puffFor > 0.15;
+    if ((go && !this.raised && t - this.lastBomb > 1.2) || (F.forceSpell && t - this.lastBomb > 2.4)) this.bomb(F);
+    this.raised = go;
     this.flash = Math.max(0, this.flash - F.dt * 4);
 
     // blade trails follow fast-moving hands
@@ -412,6 +416,11 @@ export class Karai {
     this.drawNape(ctx, F);
     for (const [i, sgn] of [[0, -1], [1, 1]]) if (away[i]) this.drawBob(ctx, F, sgn);
     this.drawCap(ctx, F);
+    // a side sheet on the far side of a turned head hangs behind the face, not across it
+    const sy = Math.sin(F.yaw || 0); // > 0: her left side turns away from the camera
+    const far = [sy < -0.15, sy > 0.15];
+    if (far[0] && !far[1]) this.strands.right.draw(ctx, F);
+    if (far[1] && !far[0]) this.strands.left.draw(ctx, F);
     for (const [i, sgn] of [[0, -1], [1, 1]]) {
       if (away[i]) continue;
       this.drawBob(ctx, F, sgn);
@@ -425,8 +434,8 @@ export class Karai {
     this.drawMouth(ctx, F);
     for (const E of EYES) this.drawEye(ctx, F, E, oval);
     this.drawBangShadow(ctx, F, oval);
-    this.strands.left.draw(ctx, F);
-    this.strands.right.draw(ctx, F);
+    if (!(far[1] && !far[0])) this.strands.left.draw(ctx, F);
+    if (!(far[0] && !far[1])) this.strands.right.draw(ctx, F);
     this.drawBangs(ctx, F);
     this.drawSlash(ctx, F);
     this.drawSmoke(ctx, F);
@@ -541,17 +550,22 @@ export class Karai {
     cx /= OVAL.length; cy /= OVAL.length;
     const grow = F.s * 0.22;
     const chin = [X[152], Y[152]];
-    let ax = X[454] - X[234], ay = Y[454] - Y[234];
+    // on a turned head the tracker tucks the far cheek in behind the nose; push the far side of the
+    // outline back out so the far eye stays on her face (OVAL[1..17] are her left, [19..35] her right)
+    const sy = Math.sin(F.yaw || 0);
+    const farL = F.s * 2.2 * Math.max(0, sy), farR = F.s * 2.2 * Math.max(0, -sy);
+    // push along one shared axis (her right -> her left), not radially, so the outline can't fold
+    let ax = X[263] - X[33], ay = Y[263] - Y[33];
     const al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
-    return OVAL.map((i) => {
+    return OVAL.map((i, n) => {
       const dx = X[i] - cx, dy = Y[i] - cy;
       const d = Math.hypot(dx, dy) || 1;
-      let px = X[i] + (dx / d) * grow, py = Y[i] + (dy / d) * grow;
+      const w = Math.sin(Math.PI * ((n % 18) / 18));
+      const push = n > 0 && n < 18 ? farL * w : n > 18 ? -farR * w : 0;
+      let px = X[i] + (dx / d) * grow + ax * push, py = Y[i] + (dy / d) * grow + ay * push;
       const k = JAW.get(i);
       if (k) { px = lerp(px, chin[0], k); py = lerp(py, chin[1], k * 0.5); }
       if (i === 152) { px += (dx / d) * grow * 1.6; py += (dy / d) * grow * 1.6; }
-      const across = (px - cx) * ax + (py - cy) * ay; // narrower, longer face
-      px -= ax * across * 0.07; py -= ay * across * 0.07;
       return [px, py];
     });
   }
@@ -600,9 +614,15 @@ export class Karai {
     const bx = X[E.brow[2]] - cx, by = Y[E.brow[2]] - cy;
     if (vx * bx + vy * by < 0) { vx = -vx; vy = -vy; }
 
-    const blink = F.bs(E.blink), wide = F.bs(E.wide);
-    const open = (1 - smoothstep(0.42, 0.72, blink)) * (1 + 0.25 * wide);
-    const SX = 1.32, SY = 1.12;
+    // exaggerated like the show: lids droop as soon as you narrow your eyes (unimpressed / sad),
+    // a squint pushes the lower lid up (glare), and wide eyes go round with a small iris (shock)
+    const blink = F.bs(E.blink), wide = F.bs(E.wide), squint = F.bs(E.squint);
+    const open = 1 - 0.5 * smoothstep(0.22, 0.55, blink) - 0.5 * smoothstep(0.62, 0.82, blink);
+    // shock: wide eyes, or brows up with the jaw dropped (people do that even when the tracker
+    // barely registers wide eyes)
+    const shock = Math.max(smoothstep(0.08, 0.45, wide),
+      smoothstep(0.3, 0.65, F.bs('browInnerUp')) * smoothstep(0.12, 0.35, F.bs('jawOpen')));
+    const SX = 1.32, SY = 1.12 * (1 + 0.35 * shock);
     const tf = (x, y, ku) => {
       const dx = x - cx, dy = y - cy;
       const a = dx * ux + dy * uy, b = (dx * vx + dy * vy) * ku;
@@ -610,8 +630,8 @@ export class Karai {
       const lift = Math.max(0, a / len) * len * 0.32;
       return [cx + ux * a * SX + vx * (b * SY + lift), cy + uy * a * SX + vy * (b * SY + lift)];
     };
-    const up = E.upper.map((i) => tf(X[i], Y[i], open * 0.78)); // heavy lid sits over the iris
-    const lo = E.lower.map((i) => tf(X[i], Y[i], 0.55 + 0.45 * open));
+    const up = E.upper.map((i) => tf(X[i], Y[i], open * (0.78 + 0.5 * shock))); // heavy lid sits over the iris
+    const lo = E.lower.map((i) => tf(X[i], Y[i], (0.55 + 0.45 * open) * (1 - 0.3 * squint) * (1 + 0.25 * shock)));
     const sclera = up.concat(lo.slice(1, -1).reverse());
 
     // smoky shadow over the lid, kept inside the face
@@ -630,7 +650,7 @@ export class Karai {
     // iris
     let ir = 0;
     for (const k of E.ring) ir += Math.hypot(X[k] - X[E.iris], Y[k] - Y[E.iris]);
-    ir = (ir / 4) * 1.25;
+    ir = (ir / 4) * 1.25 * (1 - 0.3 * shock);
     const ic = tf(X[E.iris], Y[E.iris], 1);
 
     ctx.save();
@@ -683,6 +703,10 @@ export class Karai {
     ctx.strokeStyle = PAL.ink;
     ctx.lineWidth = F.lw;
     ctx.stroke();
+    // a short sharp tick of liner at the inner corner, pointing down toward the nose
+    const ic0 = up[n - 1];
+    taper(ctx, [ic0, [ic0[0] - ux * s * 0.32 - vx * s * 0.2, ic0[1] - uy * s * 0.32 - vy * s * 0.2]], [s * 0.09, s * 0.01]);
+    ctx.fill();
     // lower liner: thick at the outer corner, meeting the wing in a sharp point
     const lowOuter = lo.slice(0, 9);
     const lw2 = lowOuter.map((_, i) => s * (0.2 - 0.017 * i));
@@ -704,15 +728,21 @@ export class Karai {
     }
 
     // her red war-paint: two sharp peaks standing on the brow (drawn before the brow line)
-    const brow = E.brow.map((i, k) => { const h = 0.12 + [0.05, 0.32, 0.26, 0.12, 0.02][k]; return [X[i] + vx * s * h, Y[i] + vy * s * h]; }); // outer -> inner
+    // brow: her sharp arch, plus cartoon exaggeration of what your brows do: a hard V when you
+    // frown, inner ends up when you look sad or worried, the outer end up for "really?"
+    const bd = F.bs(E.browDown), bi = F.bs('browInnerUp'), bo = F.bs(E.browOuter);
+    const wIn = [0, 0.15, 0.4, 0.75, 1], wOut = [1, 0.75, 0.4, 0.15, 0];
+    const brow = E.brow.map((i, k) => {
+      const h = 0.12 + [0.05, 0.32, 0.26, 0.12, 0.02][k] - 1.0 * bd * wIn[k] + 0.9 * bi * wIn[k] + 1.0 * bo * wOut[k];
+      return [X[i] + vx * s * h, Y[i] + vy * s * h];
+    }); // outer -> inner
     const along = (t) => { // 0 = outer end, 1 = inner end
       const f = t * (brow.length - 1), i = clamp(Math.floor(f), 0, brow.length - 2), k = f - i; // k may run past the ends
       return mix2(brow[i], brow[i + 1], k);
     };
     const peak = (t, h) => { const b = along(t); return [b[0] + vx * h * s, b[1] + vy * h * s]; };
-    const off = (t, h, lean) => { const b = along(t); return [b[0] + vx * h * s + ux * lean * s, b[1] + vy * h * s + uy * lean * s]; };
-    const paint = [off(0.62, -0.2, 0), off(0.48, 0.3, 0), off(0.34, 1.15, 0.4), off(0.3, 0.35, 0),
-      off(0.14, 1.6, 0.6), off(0.02, 0.25, 0.15), off(-0.02, -0.25, 0.1), off(0.3, -0.32, 0)];
+    const off = (t, h) => { const b = along(t); return [b[0] + vx * h * s, b[1] + vy * h * s]; };
+    const paint = [off(0.34, -0.08), off(0.44, 0.95), off(0.55, 0.3), off(0.68, 1.45), off(0.84, -0.08)];
     ctx.save();
     ctx.globalAlpha = 0.93;
     ctx.beginPath();
@@ -733,7 +763,7 @@ export class Karai {
     // beauty mark under her right eye
     if (E.mole) {
       const b = tf(X[E.lowMid], Y[E.lowMid], 0.55 + 0.45 * open);
-      const mx = b[0] + ux * s * 0.15 - vx * s * 0.95, my = b[1] + uy * s * 0.15 - vy * s * 0.95;
+      const mx = b[0] - ux * s * 0.15 - vx * s * 0.75, my = b[1] - uy * s * 0.15 - vy * s * 0.75;
       ctx.beginPath();
       ctx.arc(mx, my, Math.max(1.2, s * 0.11), 0, TAU);
       ctx.fillStyle = '#2a1a1e';
@@ -750,14 +780,19 @@ export class Karai {
     const leftAla = a[0] < b[0] ? a : b, rightAla = a[0] < b[0] ? b : a;
     const far = this.noseSide < 0 ? leftAla : rightAla, near = this.noseSide < 0 ? rightAla : leftAla;
     const bridge = [X[6], Y[6]], tipP = [X[4], Y[4]], sub = [X[2], Y[2]];
+    ctx.save();
+    ctx.beginPath();
+    smooth(ctx, this.faceOval(F), true);
+    ctx.clip();
     ctx.beginPath();
     ctx.moveTo(bridge[0], bridge[1]);
     ctx.quadraticCurveTo(lerp(bridge[0], far[0], 0.6), lerp(bridge[1], far[1], 0.5), far[0], far[1]);
     ctx.lineTo(sub[0], sub[1]);
     ctx.lineTo(tipP[0], tipP[1]);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(123, 104, 112, 0.2)';
+    ctx.fillStyle = 'rgba(123, 104, 112, 0.16)';
     ctx.fill();
+    ctx.restore();
     const p0 = mix2(bridge, far, 0.18);
     const c = mix2(tipP, far, 0.45);
     const p1 = mix2(sub, far, 0.25);
@@ -786,9 +821,18 @@ export class Karai {
     if (ux * right[0] + uy * right[1] < 0) { ux = -ux; uy = -uy; } // u: viewer's right
     let vx = -uy, vy = ux;
     if (vx * (X[152] - cx) + vy * (Y[152] - cy) < 0) { vx = -vx; vy = -vy; } // v: toward the chin
+    // how far each corner sits above (-) or below (+) the middle of the lips; exaggerated so a
+    // one-sided smile becomes her smirk and a frown turns properly down
+    const mid = [(X[13] + X[14]) / 2, (Y[13] + Y[14]) / 2];
+    const cornerV = (i) => (X[i] - mid[0]) * vx + (Y[i] - mid[1]) * vy;
+    const sideA = (X[291] - cx) * ux + (Y[291] - cy) * uy; // which side of u the 291 corner is on
+    const c291 = cornerV(291), c61 = cornerV(61), half = w / 2;
     const tf = (i) => {
       const dx = X[i] - cx, dy = Y[i] - cy;
-      const a = (dx * ux + dy * uy) * 0.9, b = (dx * vx + dy * vy) * 1.08;
+      const a0 = dx * ux + dy * uy;
+      const k = Math.pow(clamp(Math.abs(a0) / half, 0, 1), 2);
+      const extra = (a0 * sideA > 0 ? c291 : c61) * 0.9 * k;
+      const a = a0 * 0.94, b = (dx * vx + dy * vy) * 1.0 + extra;
       return [cx + ux * a + vx * b, cy + uy * a + vy * b];
     };
     const outer = LIP_OUT_U.map(tf).concat(LIP_OUT_L.slice(1, -1).map(tf));

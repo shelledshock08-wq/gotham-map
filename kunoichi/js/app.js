@@ -236,7 +236,7 @@ async function boot() {
   state.running = true;
   capture = capture || new Capture(ui.out, () => state.stream);
   updateModeLabel();
-  toast('Raise your eyebrows to vanish in smoke · swing a hand to slash', 3500);
+  toast('Puff your cheeks to vanish in smoke · swing a hand to slash', 3500);
   if (params.has('safe')) toast('Safe graphics mode: drawing in software, so it is slower. Press F9 to try the GPU again.', 6000);
   else if (state.softwareGl) toast('No GPU acceleration here, so expect a low frame rate.', 5000);
   desktopTitle('');
