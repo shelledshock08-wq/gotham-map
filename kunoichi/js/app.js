@@ -123,19 +123,21 @@ const voice = new Voice();
 // ---------- calls with Leonardo and the Shredder (calls.js) ----------
 const cs = {
   btn: $('callbtn'), sheet: $('callsheet'), key: $('cs-key'), model: $('cs-model'), close: $('cs-close'),
-  via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'), mic: $('cs-mic'), level: $('cs-level'),
+  via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'), mic: $('cs-mic'), level: $('cs-level'), heard: $('callheard'),
   bar: $('callbar'), dot: $('cb-dot'), who: $('cb-who'), st: $('cb-st'), mute: $('cb-mute'), end: $('cb-end'),
 };
 const call = new Call({
-  // with the voice changer on they hear Karai's voice; otherwise a plain echo-cancelled mic
+  // a clean, echo-cancelled mic: the AI understands it far better than the pitch-shifted voice.
+  // ?callkarai sends the voice changer's Karai voice instead (when V is on).
   getMic: async () => {
-    if (voice.on && voice.outStream) return voice.outStream;
+    if (params.has('callkarai') && voice.on && voice.outStream) return voice.outStream;
     const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...micConstraint() } });
     m._ownedByCall = true;
     return m;
   },
   onState: (s) => {
     cs.bar.hidden = !s.active;
+    if (!s.active) cs.heard.hidden = true;
     cs.btn.classList.toggle('live', s.active);
     if (s.note) toast(s.note, 2200);
     if (!s.active) return;
@@ -149,6 +151,8 @@ const call = new Call({
     cs.st.textContent = st;
     cs.dot.className = 'dot' + (s.speaking ? ' talk' : s.listening ? ' you' : '');
     cs.mute.classList.toggle('on', !!s.muted);
+    cs.heard.textContent = s.heard ? `heard: “${s.heard.trim()}”` : '';
+    cs.heard.hidden = !s.heard;
   },
 });
 const VIA_TEXT = {
@@ -163,7 +167,7 @@ function showVia(v) {
   cs.key.value = getKey(v);
   cs.keyLabel.textContent = VIA_TEXT[v][0];
   cs.key.placeholder = VIA_TEXT[v][1];
-  cs.fine.innerHTML = VIA_TEXT[v][2] + ' Headphones stop them hearing themselves. With the voice changer on (V) they hear Karai\'s voice. If you go quiet, they keep talking.';
+  cs.fine.innerHTML = VIA_TEXT[v][2] + ' Headphones stop them hearing themselves. If you go quiet, they keep talking. During a call, the line under the bar shows what they heard.';
   cs.model.hidden = v !== 'openai';
 }
 // microphone picker + live level, so you can see the app hears you before calling

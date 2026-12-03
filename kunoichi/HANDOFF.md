@@ -96,7 +96,9 @@ Leonardo or the Shredder, pastes their key once (kept in `localStorage`: `kunoic
   Shredder `Charon`), the persona as `systemInstruction`, plus `inputAudioTranscription` and
   `contextWindowCompression`. If Google rejects a setup, the same model is retried with a bare
   setup, then the next id in `GEMINI_MODELS` (Google renames these often; `?gmodel=` goes first).
-- Mic: a ScriptProcessor, downsampled to 16 kHz PCM16, sent every ~100 ms as `realtimeInput.audio`.
+- Mic: an AudioWorklet (`CAPTURE_WORKLET`, on the audio thread) box-filters down to 16 kHz PCM16 and sends a chunk every 100 ms as `realtimeInput.audio`. ScriptProcessor is only the fallback: on the user's 2-core laptop it ran on the busy main thread and dropped most of a sentence (Leo heard "a sparrow").
+- Setup levels: 2 adds `realtimeInputConfig.automaticActivityDetection` (start HIGH, end LOW, 300 ms prefix, 900 ms silence), 1 adds transcription and compression, 0 is bare. Each model is tried at 2, then 1, then 0.
+- The line under the call bar shows the input transcription (what they heard).
 - Their voice: `serverContent.modelTurn.parts[].inlineData` (24 kHz PCM16) is scheduled back to back
   in Web Audio. `interrupted` stops it straight away. Notes to the model are sent as user turns in
   round brackets (the persona says those are stage notes).
@@ -111,7 +113,7 @@ Both providers:
 - On connect the caller speaks first. After 6 s of silence (`?callgap=`), measured when nobody is
   talking and no reply is running, the caller is nudged to keep the conversation going, with a
   longer gap each time. After 5 unanswered nudges they hang up.
-- With the voice changer on (V), the call sends Karai's voice (`voice.outStream`).
+- The call sends the clean mic (picked in the sheet; `kunoichi.micId`). The voice changer's pitch shift made speech recognition worse, so the Karai voice (`voice.outStream`) only goes out with `?callkarai`.
 - The Shredder's audio goes through a "helmet" chain (`makeOut`): pitched down with `Jungle`, a
   low-end boost, a narrow resonance and a short metallic reverb.
 - The personas describe the characters in my own words and tell the model to make up its own

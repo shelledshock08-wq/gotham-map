@@ -158,7 +158,13 @@
   #callbar button.end { background: #d42a3f; }
   #callbar button.on { background: #e0b030; }
   #callbar svg { width: 18px; height: 18px; }
-  body.clean #callbar { display: none !important; }
+  #callheard {
+    position: absolute; left: 50%; top: calc(112px + var(--safe-t)); transform: translateX(-50%); z-index: 12; max-width: 86vw;
+    padding: 4px 12px; border-radius: 10px; background: rgba(12, 10, 24, .6); font-size: 12px; opacity: .85;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none;
+  }
+  #callheard[hidden] { display: none; }
+  body.clean #callbar, body.clean #callheard { display: none !important; }
 </style>
 </head>
 <body>
@@ -232,6 +238,8 @@
   <button id="cb-mute" aria-label="Mute"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
   <button id="cb-end" class="end" aria-label="Hang up"><svg viewBox="0 0 24 24" fill="#fff"><path d="M12 9c-2.6 0-5 .5-7.2 1.4a1 1 0 0 0-.6.9v3a1 1 0 0 0 1.2 1l3-.6a1 1 0 0 0 .8-1V12a13 13 0 0 1 5.6 0v1.7a1 1 0 0 0 .8 1l3 .6a1 1 0 0 0 1.2-1v-3a1 1 0 0 0-.6-.9A18 18 0 0 0 12 9z"/></svg></button>
 </div>
+
+<div id="callheard" hidden></div>
 
 <div id="callsheet" hidden>
   <div class="sheet">

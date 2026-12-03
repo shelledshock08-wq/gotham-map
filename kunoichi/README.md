@@ -30,7 +30,7 @@ CI uploads every build to the release `kunoichi-latest`:
   Google's Gemini Live with a free key from https://aistudio.google.com/apikey (free-tier limits,
   about 13 minutes per call). Or paid: OpenAI Realtime with your OpenAI key. Keys stay on the
   device. Wear headphones.
-  With the voice changer on, they hear Karai's voice.
+  They hear your clean mic (the voice changer's pitch shift confuses them); `?callkarai` sends the Karai voice instead.
 - **Backgrounds:** comic, night city, dojo, or off (← / → or swipe).
 
 Keys: Space photo · R record · ← → background · X smoke bomb · A armour · V voice · P call · H hide UI ·

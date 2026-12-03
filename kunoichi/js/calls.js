@@ -40,6 +40,34 @@ How to talk:
   keep the call alive the way this character would: a question, a jab, news, a memory, an order or a worry.
   Never repeat a line you already said; move the conversation forward.`;
 
+// Audio-thread mic capture: box-filter downsample to 16 kHz, 100 ms PCM16 chunks, plus a level.
+const CAPTURE_WORKLET = `
+class Capture extends AudioWorkletProcessor {
+  constructor() { super(); this.ratio = sampleRate / 16000; this.acc = 0; this.cnt = 0; this.t = 0;
+    this.buf = new Int16Array(1600); this.n = 0; this.sq = 0; this.sqn = 0; }
+  process(inputs) {
+    const x = inputs[0] && inputs[0][0];
+    if (!x) return true;
+    for (let i = 0; i < x.length; i++) {
+      const v = x[i];
+      this.acc += v; this.cnt++; this.sq += v * v; this.sqn++;
+      if (++this.t >= this.ratio) {
+        this.t -= this.ratio;
+        const s = Math.max(-1, Math.min(1, this.acc / this.cnt));
+        this.buf[this.n++] = s * 32767; this.acc = 0; this.cnt = 0;
+        if (this.n === this.buf.length) {
+          const pcm = this.buf.slice(0);
+          this.port.postMessage({ pcm: pcm.buffer, rms: Math.sqrt(this.sq / this.sqn) }, [pcm.buffer]);
+          this.n = 0; this.sq = 0; this.sqn = 0;
+        }
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('kunoichi-capture', Capture);
+`;
+
 // If a reply slips out of character anyway (the providers' own training), we see it in the
 // transcript and quietly push them back into the scene. We can't unsay the line.
 const SLIP = /\b(as an ai|an ai (model|assistant)|language model|i'?m (just )?an ai|i am an ai|virtual assistant|i('m| am) not able to (help|assist)|i can'?t (help|assist) with (that|this)|content polic)/i;
@@ -154,7 +182,8 @@ export class Call {
   _emit(extra = {}) {
     this.onState({
       active: this.active, who: this.who, phase: this.phase, speaking: this.speaking,
-      listening: this.userTalking, started: this.started, muted: this.muted, ...extra,
+      listening: this.userTalking, started: this.started, muted: this.muted,
+      heard: this.heardYou && performance.now() - this.heardYouAt < 6000 ? this.heardYou : '', ...extra,
     });
   }
 
@@ -168,7 +197,7 @@ export class Call {
     const p = new URLSearchParams(location.search);
     this.who = who; this.whoKey = whoKey;
     this.active = true; this.phase = 'ringing'; this.speaking = false; this.userTalking = false;
-    this.muted = false; this.started = 0; this.nudges = 0; this.responding = false;
+    this.muted = false; this.started = 0; this.nudges = 0; this.responding = false; this.heardYou = ''; this.heardYouAt = 0;
     this.lastQuiet = performance.now(); this.lastVoice = 0; this.provider = provider;
     this.quietGap = parseFloat(p.get('callgap')) || 6;   // seconds of silence before they fill it
     this.maxNudges = 5;
@@ -244,15 +273,15 @@ export class Call {
     const models = [...new Set([p.get('gmodel'), ...GEMINI_MODELS].filter(Boolean))];
     const voiceName = p.get(this.whoKey + 'gvoice') || who.gvoice;
     const system = who.persona + '\n' + RULES;
-    // full setup first; if Google rejects it, the same model with a bare setup, then the next model
+    // richest setup first; if Google rejects a field, the same model with less, then the next model
     const tries = [];
-    for (const m of models) { tries.push([m, true]); tries.push([m, false]); }
+    for (const m of models) { tries.push([m, 2]); tries.push([m, 1]); tries.push([m, 0]); }
     let lastErr = 'no model accepted the call';
     for (const [model, full] of tries) {
       if (!this.active) return;
       try { await this._geminiConnect(key, model, voiceName, system, full); this.gmodel = model; break; } catch (err) {
         lastErr = err.message || String(err);
-        console.warn('[call] gemini', model, full ? 'full' : 'bare', lastErr);
+        console.warn('[call] gemini', model, 'setup level', full, lastErr);
         if (/api key|API_KEY|permission|PERMISSION_DENIED|quota|RESOURCE_EXHAUSTED|location|region/i.test(lastErr)) break;
       }
     }
@@ -266,32 +295,39 @@ export class Call {
     this.mic = await this.getMic();
     this.micTrack = this.mic.getAudioTracks()[0];
     const src = this.ctx.createMediaStreamSource(this.mic);
-    const proc = this.ctx.createScriptProcessor(2048, 1, 1);
     const mute = this.ctx.createGain(); mute.gain.value = 0;
-    const ratio = this.ctx.sampleRate / 16000;
-    let pend = [], pendN = 0;
-    proc.onaudioprocess = (e) => {
+    const onChunk = (pcm, rms) => {
+      if (!this.muted && rms > 0.012) this.lastVoice = performance.now();
       if (!this.ws || this.ws.readyState !== 1) return;
-      const x = e.inputBuffer.getChannelData(0);
-      let sum = 0;
-      for (let i = 0; i < x.length; i++) sum += x[i] * x[i];
-      if (!this.muted && Math.sqrt(sum / x.length) > 0.018) this.lastVoice = performance.now();
-      const n = Math.floor(x.length / ratio), o = new Int16Array(n);
-      for (let i = 0; i < n; i++) {
-        const a = i * ratio, j = Math.floor(a), f = a - j;
-        const v = this.muted ? 0 : (x[j] * (1 - f) + (x[Math.min(j + 1, x.length - 1)] * f));
-        o[i] = Math.max(-1, Math.min(1, v)) * 32767;
-      }
-      pend.push(o); pendN += n;
-      if (pendN >= 1600) {
-        const all = new Int16Array(pendN); let k = 0;
-        for (const c of pend) { all.set(c, k); k += c.length; }
-        pend = []; pendN = 0;
-        this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64FromInt16(all), mimeType: 'audio/pcm;rate=16000' } } }));
-      }
+      if (this.muted) pcm.fill(0);
+      this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: b64FromInt16(pcm), mimeType: 'audio/pcm;rate=16000' } } }));
     };
-    src.connect(proc); proc.connect(mute); mute.connect(this.ctx.destination);
-    this.micNodes = [src, proc, mute];
+    let node;
+    try {
+      // On a busy laptop the page's main thread (the lens) can't keep up; a ScriptProcessor then
+      // drops whole blocks of your voice. The worklet runs on the audio thread and loses nothing.
+      if (!this.ctx.audioWorklet) throw new Error('no worklet');
+      const url = URL.createObjectURL(new Blob([CAPTURE_WORKLET], { type: 'text/javascript' }));
+      await this.ctx.audioWorklet.addModule(url);
+      URL.revokeObjectURL(url);
+      node = new AudioWorkletNode(this.ctx, 'kunoichi-capture', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
+      node.port.onmessage = (e) => onChunk(new Int16Array(e.data.pcm), e.data.rms);
+    } catch (err) {
+      console.warn('[call] worklet unavailable, using ScriptProcessor', err);
+      node = this.ctx.createScriptProcessor(4096, 1, 1);
+      const ratio = this.ctx.sampleRate / 16000;
+      let acc = 0, cnt = 0, t = 0, out = [], sq = 0, sqn = 0;
+      node.onaudioprocess = (e) => {
+        const x = e.inputBuffer.getChannelData(0);
+        for (let i = 0; i < x.length; i++) {
+          acc += x[i]; cnt++; sq += x[i] * x[i]; sqn++;
+          if (++t >= ratio) { t -= ratio; out.push(Math.max(-1, Math.min(1, acc / cnt)) * 32767); acc = 0; cnt = 0; }
+        }
+        if (out.length >= 1600) { onChunk(Int16Array.from(out), Math.sqrt(sq / sqn)); out = []; sq = 0; sqn = 0; }
+      };
+    }
+    src.connect(node); node.connect(mute); mute.connect(this.ctx.destination);
+    this.micNodes = [src, node, mute];
     this._connected();
   }
 
@@ -307,10 +343,18 @@ export class Call {
           generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
           systemInstruction: { parts: [{ text: system }] },
         };
-        if (full) {
+        if (full >= 1) {
           setup.inputAudioTranscription = {};
           setup.outputAudioTranscription = {};
           setup.contextWindowCompression = { slidingWindow: {} };
+        }
+        if (full >= 2) {
+          // catch the start of speech eagerly and wait longer before deciding she's finished,
+          // so a whole sentence from a quiet laptop mic isn't cut into fragments
+          setup.realtimeInputConfig = { automaticActivityDetection: {
+            startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+            prefixPaddingMs: 300, silenceDurationMs: 900,
+          } };
         }
         ws.send(JSON.stringify({ setup }));
       };
@@ -337,7 +381,14 @@ export class Call {
     if (msg.goAway) { this._say('The line is about to cut out. Say a quick goodbye in character.'); return; }
     if (!sc) return;
     if (sc.interrupted) { this._flush(); this.responding = false; }
-    if (sc.inputTranscription && sc.inputTranscription.text) { this.lastVoice = performance.now(); this.nudges = 0; }
+    if (sc.inputTranscription && sc.inputTranscription.text) {
+      this.lastVoice = performance.now(); this.nudges = 0;
+      // show what they actually heard, so a bad mic is obvious
+      if (this.heardYouAt && performance.now() - this.heardYouAt > 4000) this.heardYou = '';
+      this.heardYou = ((this.heardYou || '') + sc.inputTranscription.text).slice(-90);
+      this.heardYouAt = performance.now();
+      this._emit();
+    }
     const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
     for (const part of parts) {
       const d = part.inlineData;
