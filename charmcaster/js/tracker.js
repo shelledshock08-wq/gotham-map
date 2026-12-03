@@ -43,7 +43,7 @@ export const POSE = {
 };
 const N_LM = 478;
 const N_POSE = 33;
-const MAX_FACES = 2;
+const MAX_FACES = MOBILE ? 1 : 2;
 const STALE_MS = 350;
 
 // Body landmark -> point on the canonical face, for posing a face from body tracking.
@@ -148,6 +148,9 @@ export class Tracker {
     this.segRoi = { x: 0, y: 0, w: 1, h: 1 };
     this.segEvery = 1;
     this.segFrame = 0;
+    this.faceEvery = 1;
+    this.faceFrame = 0;
+    this.faceMs = 0;
     this.segMs = 0;
   }
 
@@ -335,23 +338,35 @@ export class Tracker {
     if (this.pose && this.stale(this.pose.frame, this.pose.ts, this.poseEvery + 2)) { this.pose = null; this.poseFilter.reset(); }
 
     const dets = [];
-    if (this.face) {
+    const p = this.pose;
+    // Face landmarking is the heaviest per-frame cost. It has no cadence of its own, so on a
+    // slow device (a phone) it alone saturates the main thread and the WebView freezes. Time it
+    // and, when it's expensive, run it every 2nd or 3rd frame; the tracked slots persist through
+    // the gaps (the `faces` getter holds them for ~200ms), so the head keeps animating smoothly.
+    this.faceFrame++;
+    const doFace = this.face && this.faceFrame >= this.faceEvery;
+    if (doFace) {
+      this.faceFrame = 0;
+      const t0 = performance.now();
       const r = this.safe('face', (t) => t.detectForVideo(source, ts));
       if (r) {
         this.learnBlendNames(r);
-        r.faceLandmarks.forEach((p, i) => dets.push({ p, cats: r.faceBlendshapes && r.faceBlendshapes[i], synthetic: false }));
+        r.faceLandmarks.forEach((fp, i) => dets.push({ p: fp, cats: r.faceBlendshapes && r.faceBlendshapes[i], synthetic: false }));
       }
+      const ms = performance.now() - t0;
+      this.faceMs = this.faceMs ? this.faceMs * 0.9 + ms * 0.1 : ms;
+      this.faceEvery = this.faceMs > 55 ? 3 : this.faceMs > 28 ? 2 : 1;
+
+      // full-body shot: the face is too small for the detector, so find it through the body
+      const cropSize = p ? this.headSize(p, srcW, srcH) * 2.7 : 0;
+      if (p && p.front > -0.3 && this.headVisible(p) && this.headInFrame(p) && cropSize < 0.7 * Math.min(srcW, srcH)
+        && !dets.some((d) => this.nearPoseHead(d.p, p, srcW, srcH))) {
+        const crop = this.cropFace ? this.detectFaceInCrop(source, ts, p, cropSize, srcW, srcH) : null;
+        dets.push(crop || { p: this.poseFace(p, srcW, srcH), cats: null, synthetic: true });
+      }
+      this.ingestFaces(dets, ts);
+      this.slots = this.slots.filter((f) => !this.stale(f.lastFrame, f.lastTs, 3));
     }
-    // full-body shot: the face is too small for the detector, so find it through the body
-    const p = this.pose;
-    const cropSize = p ? this.headSize(p, srcW, srcH) * 2.7 : 0;
-    if (p && p.front > -0.3 && this.headVisible(p) && this.headInFrame(p) && cropSize < 0.7 * Math.min(srcW, srcH)
-      && !dets.some((d) => this.nearPoseHead(d.p, p, srcW, srcH))) {
-      const crop = this.cropFace ? this.detectFaceInCrop(source, ts, p, cropSize, srcW, srcH) : null;
-      dets.push(crop || { p: this.poseFace(p, srcW, srcH), cats: null, synthetic: true });
-    }
-    this.ingestFaces(dets, ts);
-    this.slots = this.slots.filter((f) => !this.stale(f.lastFrame, f.lastTs, 3));
     this.poseFaceId = null;
     if (p) {
       let best = Infinity;

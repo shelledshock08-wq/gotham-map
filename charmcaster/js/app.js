@@ -10,6 +10,7 @@ import { Capture } from './capture.js';
 import { Voice } from './voice.js';
 
 const params = new URLSearchParams(location.search);
+const MOBILE = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 // feminine body-reshape strength (waist in, hips out, shoulders in); ?warp=0 disables, 1 = default
 const warpStrength = (() => { const w = parseFloat(params.get('warp')); return isNaN(w) ? 1.3 : w; })();
 const OPT = {
@@ -245,9 +246,11 @@ async function startCamera(facing, deviceId = null) {
   stopCamera();
   // ask for frames in the screen's orientation (portrait on phones) so nothing gets cropped
   const portrait = window.innerHeight > window.innerWidth;
+  // smaller frames on a phone: less pixels into all three models every frame, so it keeps up
+  const camLong = MOBILE ? 960 : 1280, camShort = MOBILE ? 540 : 720;
   const video = {
-    frameRate: { ideal: 30 },
-    width: { ideal: portrait ? 720 : 1280 }, height: { ideal: portrait ? 1280 : 720 },
+    frameRate: { ideal: MOBILE ? 24 : 30 },
+    width: { ideal: portrait ? camShort : camLong }, height: { ideal: portrait ? camLong : camShort },
     ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: facing }),
   };
   let stream;
@@ -354,7 +357,9 @@ setInterval(() => {
 }, 1000);
 
 function ensureSize(vw, vh) {
-  const k = Math.min(1, 1280 / Math.max(vw, vh));
+  // cap the canvas (WebGL toon + Canvas2D puppet run at this size every frame) smaller on a phone
+  const cap = MOBILE ? 820 : 1280;
+  const k = Math.min(1, cap / Math.max(vw, vh));
   const W = Math.round(vw * k), H = Math.round(vh * k);
   if (W === state.W && H === state.H) return;
   state.W = W; state.H = H;
