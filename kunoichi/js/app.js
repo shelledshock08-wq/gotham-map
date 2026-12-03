@@ -125,7 +125,9 @@ const cs = {
   btn: $('callbtn'), sheet: $('callsheet'), key: $('cs-key'), model: $('cs-model'), close: $('cs-close'),
   via: $('cs-via'), keyLabel: $('cs-key-label'), fine: $('cs-fine'), mic: $('cs-mic'), level: $('cs-level'), lang: $('cs-lang'), test: $('cs-test'),
   ceWho: $('ce-who'), cePersona: $('ce-persona'), ceContext: $('ce-context'), ceOpen: $('ce-open'), ceReset: $('ce-reset'),
-  typeForm: $('calltype'), typeInput: $('ct-input'), heard: $('callheard'),
+  typeForm: $('calltype'), typeInput: $('ct-input'), sayForm: $('ct-say'), dirForm: $('ct-dir'), dirInput: $('ct-dir-input'),
+  pip: $('callpip'), pipPic: $('cp-pic'), pipInitial: $('cp-initial'), pipName: $('cp-name'),
+  cePic: $('ce-pic'), ceThumb: $('ce-thumb'), cePicClear: $('ce-pic-clear'), heard: $('callheard'),
   bar: $('callbar'), dot: $('cb-dot'), who: $('cb-who'), st: $('cb-st'), mute: $('cb-mute'), end: $('cb-end'),
 };
 const call = new Call({
@@ -139,7 +141,12 @@ const call = new Call({
   },
   onState: (s) => {
     cs.bar.hidden = !s.active;
-    if (cs.typeForm.hidden !== !s.active) { cs.typeForm.hidden = !s.active; if (!s.active) cs.typeInput.value = ''; }
+    if (cs.typeForm.hidden !== !s.active) {
+      cs.typeForm.hidden = !s.active;
+      if (!s.active) { cs.typeInput.value = ''; cs.dirInput.value = ''; }
+    }
+    if (s.active && cs.pip.hidden) showPip(call.whoKey, s.who);
+    if (!s.active) cs.pip.hidden = true;
     inCall = !!s.active;
     if (!s.active) cs.heard.hidden = true;
     cs.btn.classList.toggle('live', s.active);
@@ -229,28 +236,55 @@ cs.ceWho.addEventListener('change', loadEditor);
 [cs.cePersona, cs.ceContext, cs.ceOpen].forEach((el) => el.addEventListener('input', saveEditor));
 cs.ceReset.addEventListener('click', () => { setEdits(cs.ceWho.value, {}); loadEditor(); toast('Back to the default ' + CALLERS[cs.ceWho.value].name, 1400); });
 loadEditor();
-// typing during a call (also the way round a bad mic)
-cs.typeForm.addEventListener('submit', (e) => {
+// typing during a call: what Karai says, and director notes they act on but never answer
+cs.sayForm.addEventListener('submit', (e) => { e.preventDefault(); if (call.type(cs.typeInput.value, 'say')) cs.typeInput.value = ''; });
+cs.dirForm.addEventListener('submit', (e) => {
   e.preventDefault();
-  if (call.type(cs.typeInput.value)) cs.typeInput.value = '';
+  if (call.type(cs.dirInput.value, 'direct')) { cs.dirInput.value = ''; toast('Direction set', 900); }
 });
-// record 3 s from the chosen mic and play it back: you hear exactly what the call sends
-cs.test.addEventListener('click', () => {
-  if (!meter || !window.MediaRecorder) { toast('Microphone not ready', 1500); return; }
-  const rec = new MediaRecorder(meter.stream);
-  const parts = [];
-  rec.ondataavailable = (e) => parts.push(e.data);
-  rec.onstop = () => {
-    const a = new Audio(URL.createObjectURL(new Blob(parts, { type: rec.mimeType })));
-    cs.test.textContent = 'Playing…';
-    a.onended = () => { cs.test.textContent = 'Test mic'; };
-    a.play().catch(() => { cs.test.textContent = 'Test mic'; });
+
+// the caller's call window: a picture you choose per caller, or an animated voice badge
+const picKey = (w) => 'kunoichi.pic.' + w;
+const getPic = (w) => { try { return localStorage.getItem(picKey(w)) || ''; } catch { return ''; } };
+function showPip(w, who) {
+  const pic = getPic(w);
+  cs.pip.style.setProperty('--accent', who.accent);
+  cs.pipPic.style.backgroundImage = pic ? `url("${pic}")` : '';
+  cs.pipPic.classList.toggle('badge', !pic);
+  cs.pipInitial.textContent = pic ? '' : who.name.replace(/^The /, '')[0];
+  cs.pipName.textContent = who.name;
+  cs.pip.hidden = false;
+  const tick = () => {
+    if (cs.pip.hidden) return;
+    const v = call.level();
+    pipLvl = pipLvl * 0.6 + v * 0.4;
+    cs.pip.style.setProperty('--lvl', pipLvl.toFixed(3));
+    requestAnimationFrame(tick);
   };
-  rec.start();
-  cs.test.textContent = 'Speak… 3';
-  let n = 3;
-  const iv = setInterval(() => { n--; if (n > 0) cs.test.textContent = 'Speak… ' + n; else { clearInterval(iv); rec.stop(); } }, 1000);
+  requestAnimationFrame(tick);
+}
+let pipLvl = 0;
+function loadThumb() { const pic = getPic(cs.ceWho.value); cs.ceThumb.style.backgroundImage = pic ? `url("${pic}")` : ''; }
+cs.ceWho.addEventListener('change', loadThumb);
+cs.cePic.addEventListener('change', () => {
+  const f = cs.cePic.files && cs.cePic.files[0];
+  if (!f) return;
+  const img = new Image();
+  img.onload = () => {
+    // shrink to fit 480 px so it fits in local storage
+    const k = Math.min(1, 480 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    try { localStorage.setItem(picKey(cs.ceWho.value), c.toDataURL('image/jpeg', 0.85)); toast('Call picture saved', 1200); }
+    catch { toast('That picture is too big to save', 1800); }
+    URL.revokeObjectURL(img.src); cs.cePic.value = ''; loadThumb();
+  };
+  img.onerror = () => toast('Could not read that picture', 1500);
+  img.src = URL.createObjectURL(f);
 });
+cs.cePicClear.addEventListener('click', () => { try { localStorage.removeItem(picKey(cs.ceWho.value)); } catch {} loadThumb(); });
+loadThumb();
 cs.mic.addEventListener('change', () => {
   try { if (cs.mic.value) localStorage.setItem('kunoichi.micId', cs.mic.value); else localStorage.removeItem('kunoichi.micId'); } catch {}
   startMeter();

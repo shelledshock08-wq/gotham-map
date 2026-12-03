@@ -118,8 +118,13 @@ Both providers:
 - Character editor in the sheet ("Characters"): personality, the situation for the call and the
   opening line per caller, saved as you type (`kunoichi.persona.<who>`; empty fields fall back to
   `CALLERS`). The situation is added to the instructions; "Reset to default" clears the edits.
-- Typing during a call (`call.type()`, the box above the shutter): plain text is Karai speaking; a
-  line starting with `/` is a stage direction sent as a bracketed note. This also gets round a bad mic.
+- Typing during a call: two fields above the shutter. "Karai" (`call.type(text, 'say')`) is sent as
+  `Karai says: "…"`. "Direction" (`'direct'`) goes out like every other app note, in one wrapper:
+  `[DIRECTOR (not Karai; she can't hear this; don't answer it, act on it): …]`, and RULES explain both kinds.
+  The user reported that the older `/` prefix and round-bracket notes were mistaken for Karai's words.
+- Call window (`#callpip`): the caller's picture, chosen per caller in the Characters section and
+  shrunk to 480 px in `kunoichi.pic.<who>`, or an animated initial badge. It pulses with the
+  caller's voice (`call.level()`, an analyser on the output). I don't draw the characters themselves.
 - The tracker keeps a face through the detector's own skipped frames (`faces` uses `faceEvery`).
   Without that, the head vanished in calls on the user's laptop (12 fps and face detection every 3rd frame = 250 ms gaps).
 - On connect the caller speaks first. After 6 s of silence (`?callgap=`), measured when nobody is

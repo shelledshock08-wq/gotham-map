@@ -37,8 +37,12 @@ How to talk:
   danger in the story are all fine. Flirting and tension are fine; keep anything sexual implied, never explicit.
 - Never describe your actions in brackets or asterisks. No lists.
 - Invent your own lines; do not recite lines or scenes from any TV episode or film.
-- Text in round brackets is a stage note from the phone app, never something Karai said. When you get a note saying she has gone quiet,
-  keep the call alive the way this character would: a question, a jab, news, a memory, an order or a worry.
+- Two kinds of input. (1) Karai talking: her voice, or typed text that starts with "Karai says:".
+  (2) Director notes: text in square brackets starting with [DIRECTOR. Karai never said a director note and
+  cannot hear it. Never reply to it as if she said it, never quote it, never mention a director, a note or an app.
+  Silently let it change what happens and how you act, starting with your next line.
+  When a director note says she has gone quiet, keep the call alive the way this character would: a question, a jab,
+  news, a memory, an order or a worry.
   Never repeat a line you already said; move the conversation forward.`;
 
 // Audio-thread mic capture: box-filter downsample to 16 kHz, 100 ms PCM16 chunks, plus a level.
@@ -177,9 +181,10 @@ function impulse(ctx, dur, decay) {
 
 // Where the caller's audio goes, through Web Audio. Returns the node to connect into.
 // 'helmet' = pitched down, darker, a metal-mask resonance.
-function makeOut(ctx, effect) {
+function makeOut(ctx, effect, call) {
   const out = ctx.createGain();
   out.connect(ctx.destination);
+  if (call) { call.an = ctx.createAnalyser(); call.an.fftSize = 1024; out.connect(call.an); }
   if (effect !== 'helmet') return out;
   const pitch = new Jungle(ctx); pitch.setPitchOffset(-0.16);
   const lo = ctx.createBiquadFilter(); lo.type = 'lowpass'; lo.frequency.value = 5200;
@@ -265,7 +270,7 @@ export class Call {
         // Chrome only plays a remote WebRTC stream into Web Audio if an element also holds it
         const el = new Audio(); el.muted = true; el.srcObject = e.streams[0]; el.play().catch(() => {});
         this.sink = el;
-        this.ctx.createMediaStreamSource(e.streams[0]).connect(makeOut(this.ctx, who.effect));
+        this.ctx.createMediaStreamSource(e.streams[0]).connect(makeOut(this.ctx, who.effect, this));
       };
       this.mic = await this.getMic();
       this.micTrack = this.mic.getAudioTracks()[0];
@@ -312,7 +317,7 @@ export class Call {
     if (!this.active) return;
 
     // the caller's voice: 24 kHz PCM chunks scheduled back to back
-    this.outIn = makeOut(this.ctx, who.effect);
+    this.outIn = makeOut(this.ctx, who.effect, this);
     this.playhead = 0; this.playing = new Set();
     // our voice up: 16 kHz PCM16, ~100 ms chunks
     this.mic = await this.getMic();
@@ -459,9 +464,12 @@ export class Call {
 
   _say(note) {
     this.lastQuiet = performance.now();   // the silence clock restarts whenever we prompt them
+    // every app note goes out in one unmistakable wrapper, never confusable with Karai's words
+    const inner = note.trim().replace(/^\(\s*|\s*\)$/g, '');
+    note = `[DIRECTOR (not Karai; she can't hear this; don't answer it, act on it): ${inner}]`;
     if (this.provider === 'gemini') {
       if (this.ws && this.ws.readyState === 1) {
-        this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: note.startsWith('(') ? note : `(${note})` }] }], turnComplete: true } }));
+        this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: note }] }], turnComplete: true } }));
       }
       this.responding = true;
       return;
@@ -542,26 +550,40 @@ export class Call {
       : `(Karai is still silent; this is silence number ${n}. Keep it going in character with something new, and you may remark on her silence.)`);
   }
 
-  // Typed text during a call. Plain text is Karai speaking; text starting with / is a stage direction
-  // (a new situation, a hint, "be angrier"), sent as a note in round brackets.
-  type(text) {
+  // Typed text during a call: kind 'say' is Karai speaking; kind 'direct' is a director note they
+  // act on but never answer (a new situation, a hint, "be angrier").
+  type(text, kind = 'say') {
     text = (text || '').trim();
     if (!text || !this.active || this.phase !== 'live') return false;
-    const stage = /^[/*]/.test(text);
-    const body = stage ? `(Stage direction from the app, not Karai speaking: ${text.replace(/^[/*]\s*/, '')}. React to it in character now.)` : text;
-    this.nudges = 0; this.lastVoice = performance.now();
+    this.nudges = 0;
+    if (kind === 'direct') {
+      // let them finish their sentence; the note steers what comes next
+      this._say(`${text}. Let it change the scene from your next line, in character.`);
+      return true;
+    }
+    const body = `Karai says: "${text}"`;
+    this.lastVoice = performance.now();
     if (this.provider === 'gemini') {
       if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: body }] }], turnComplete: true } }));
       this._flush();
     } else {
       this._send({ type: 'output_audio_buffer.clear' });
       this._send({ type: 'response.cancel' });
-      this._send({ type: 'conversation.item.create', item: { type: 'message', role: stage ? 'system' : 'user', content: [{ type: 'input_text', text: body }] } });
+      this._send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: body }] } });
       this._send({ type: 'response.create' });
     }
     this.responding = true;
     this.lastQuiet = performance.now();
     return true;
+  }
+
+  // how loud the caller is right now (0..1), for the call window
+  level() {
+    if (!this.an) return 0;
+    const b = this._lvlBuf || (this._lvlBuf = new Float32Array(this.an.fftSize));
+    this.an.getFloatTimeDomainData(b);
+    let sum = 0; for (let i = 0; i < b.length; i++) sum += b[i] * b[i];
+    return Math.min(1, Math.sqrt(sum / b.length) * 4);
   }
 
   setMuted(m) {
@@ -584,6 +606,7 @@ export class Call {
     if (this.mic && this.mic._ownedByCall) this.mic.getTracks().forEach((t) => t.stop());
     if (this.sink) { this.sink.srcObject = null; this.sink = null; }
     if (this.ctx) this.ctx.close().catch(() => {});
+    this.an = null;
     this.pc = this.dc = this.ws = this.mic = this.micTrack = this.micNodes = this.outIn = this.ctx = null;
     if (was) this._emit({ note });
   }
