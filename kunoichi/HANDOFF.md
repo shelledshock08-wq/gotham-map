@@ -14,6 +14,12 @@ Read this before touching `kunoichi/`. It records where the project stood on 202
 - **Downloads:** release `kunoichi-latest` (`AuthenticKunoichi.apk`, `AuthenticKunoichi-Setup.exe`),
   built by `.github/workflows/kunoichi-apk.yml` and `kunoichi-exe.yml` on any push touching
   `kunoichi/**`.
+- **v4 (this session):** the body reshape (warp) is off by default (`?warp=1` brings it back to
+  test); live voice calls with Leonardo and the Shredder (`js/calls.js`, see Calls below). The head
+  drawing in `karai.js` was not changed in v4: I did not keep refining the drawing toward the show's
+  look. Known open issues on the head: on a strongly turned head a dark patch of the far hair sheet
+  can still show beside the nose; glaring can read as closed eyes; one raised brow, lowered lids and
+  shock are weak.
 - **Status:** the first build. It was checked headlessly on still photos only (see Testing). It has not
   been tested on the user's phone or PC yet.
 
@@ -24,8 +30,9 @@ Read this before touching `kunoichi/`. It records where the project stood on 202
 | `js/karai.js` (was `charm.js`) | New puppet `Karai`. Nape layer, cap, bob side panels (`BOB`, x mirrored per side; the side turned away is drawn under the cap), ears with three dark rings and a lobe stud, face with a narrowed jaw (`JAW`), eyes (amber iris, liner with a long wing plus a thick lower liner meeting it, smoky lid shadow), red twin-peak marks on each brow, the beauty mark under her right eye (`EYES[0].mole`), fringe (`BANG_TOP` and `BANG_EDGE`: four big curved locks; the middle one ends between the eyes and the notches above each eye are high so the war paint shows), and two wide side sheets hanging to points at the neck (`Strand`, one sharp tip each). Only her right ear is drawn (tucked out); the left stays under the hair. The chin is pointed (`JAW`; do not squeeze the whole oval across: on a turned head that pushed the far eye off the face), with soft grey shading on the cheeks and nose. Effects: the smoke bomb (`bomb` and `drawSmoke`, set off by puffing the cheeks (`cheekPuff` over 0.45 for 0.15 s) or holding X; never by the brows, because her expressions raise them: solid puffs that swell and shrink, shaded as one cloud) and the blade trails (`trails` and `drawSlash`, a hand moving faster than about 1.1 to 2.2 m/s). The Charmcaster spell, runes and touch shimmer are gone. `drawBack` is empty because the bob is short |
 | `js/body.js` | The back view draws a short bob instead of long hair |
 | `js/toon.js` | Black hair and pale grey-beige skin. On the night city and dojo backgrounds your real hair is erased to background (no outline), so a bigger hairdo never sticks out around her bob; on comic it stays flat black. `uArmor` recolours clothing: dark becomes the black suit, light becomes silver plate. Mode 1 is now the night city (the old lair), mode 2 is the dojo with shoji screens (the old stained glass); the internal keys `lair` and `glass` are unchanged |
-| `js/app.js` | `state.armor` (`?armor`, the A key, a tap on the HUD chip); labels |
-| `js/voice.js` | Default pitch 0.36 instead of 0.42 |
+| `js/app.js` | `state.armor` (`?armor`, the A key, a tap on the HUD chip); labels; warp default 0; the call UI (P key, phone button) |
+| `js/calls.js` | New: live voice calls (OpenAI Realtime over WebRTC) |
+| `js/voice.js` | Default pitch 0.36 instead of 0.42; exports `Jungle`; `outStream` (the processed voice, which a call sends) |
 | `index.html`, `manifest.webmanifest`, `icons/` | Rebranded: night purple, silver and crimson; a crossed-kunai emblem |
 
 ## Testing
@@ -45,8 +52,8 @@ pass with no drawn head. Run it again before treating that as a bug. Add `&spell
 ## Boundaries (keep these)
 
 - The user asked for Karai as an adult (18 or older, late in the series). Keep the design adult
-  and the body treatment exactly as in Charmcaster: the silhouette reshape and the chest outline,
-  nothing more.
+  and the body treatment as in Charmcaster minus the silhouette reshape (the user asked for the
+  warp to go in v4): the chest outline, nothing more.
 - Do not render genitals, nipples or an anus on the user's real body. This is the same boundary
   as Charmcaster, which the user has already been refused on.
 
@@ -55,7 +62,8 @@ pass with no drawn head. Run it again before treating that as a bug. Add `&spell
 - v1 looked too little like her (the user compared it with a frame from the show). v2 reworked the
   fringe into big curved locks, swapped the thin locks for wide side sheets, made the eyes narrow,
   upswept and heavy-lidded with thick liner, turned the war paint into a slanted brush flame,
-  narrowed the face and added grey shading. Compare new tweaks against the show's frames, not by eye.
+  narrowed the face and added grey shading.
+- v4: warp removed, calls added. The head drawing was left as it was (see TL;DR).
 
 ## Expressions (v3)
 
@@ -73,11 +81,32 @@ The user labelled 8 frames from the show: 1 smirk, 2 turned to the side, 3 unhap
 - **Turned head:** the far side of the face outline is pushed out along the eye axis (so it can't fold);
   the hair sheet on the far side (`sin(yaw)`: positive means her left is away) is drawn behind the face.
 
-**Best test trick:** MediaPipe tracks her CG face from the show. Feed a show frame in as the input
-(`IMG=frame.jpg node kunoichi/tools/still.cjs out.png`) and compare the lens with the original.
-Her CG face gives weak blendshapes (frame 3 reads as nearly closed eyes, frame 8 doesn't register
-shock), so tune blendshape responses on the user's real face, not on show frames. Do not commit the
-show frames: they are copyrighted screenshots.
+Test expressions on a real person's face (the user's, or the test photos in `tools/testmedia`).
+
+## Calls (v4)
+
+`js/calls.js`, opened with the phone button or the P key. The user picks Leonardo or the Shredder,
+pastes their own OpenAI API key once (kept in `localStorage` as `kunoichi.openaiKey`, never in the
+repo), and talks. The flow:
+1. `POST https://api.openai.com/v1/realtime/client_secrets` with the user's key and the session
+   (`type: realtime`, model, persona instructions, `semantic_vad` turn detection, voice) gives a
+   short-lived secret.
+2. WebRTC: the mic track up, the caller's voice down, events on the `oai-events` data channel;
+   the SDP offer goes to `POST /v1/realtime/calls` with the short-lived secret.
+3. On connect the caller speaks first (a system item and then `response.create`). After 6 s of
+   silence (`?callgap=`), measured when nobody is talking and no response is running, they are
+   nudged to keep it going, with a longer gap each time. After 5 unanswered nudges they hang up.
+   Calls end themselves after 20 minutes (`?callmax=`).
+- With the voice changer on (V) the call sends the Karai voice (`voice.outStream`).
+- The Shredder's audio goes through a "helmet" chain: pitched down with `Jungle`, a body boost,
+  a narrow resonance and a short metallic reverb.
+- Model: `gpt-realtime` by default; the sheet offers `gpt-realtime-mini` (cheaper). `?rtmodel=`,
+  `?leovoice=` and `?shreddervoice=` override.
+- Tested headlessly against a stand-in peer (a real WebRTC link and data channel with fake events),
+  not against OpenAI: the build container can't reach api.openai.com. If the real API rejects
+  something, the toast shows the status and the first part of OpenAI's message.
+- The personas describe the characters in my own words and tell the model to invent its lines,
+  not recite the show.
 
 ## Ideas not done yet
 

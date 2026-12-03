@@ -8,6 +8,7 @@ import { fitSimilarity } from './geom.js';
 import { RIGID } from './canonical.js';
 import { Capture } from './capture.js';
 import { Voice } from './voice.js';
+import { Call, getKey, setKey, getModel, setModel } from './calls.js';
 
 // A WebView freezes silently on an uncaught error. Surface it on screen so a crash is readable
 // (and reportable) instead of a mystery freeze. Harmless when nothing goes wrong.
@@ -29,8 +30,8 @@ import { Voice } from './voice.js';
 
 const params = new URLSearchParams(location.search);
 const MOBILE = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
-// feminine body-reshape strength (waist in, hips out, shoulders in); ?warp=0 disables, 1 = default
-const warpStrength = (() => { const w = parseFloat(params.get('warp')); return isNaN(w) ? 1.3 : w; })();
+// body reshape is OFF in Kunoichi (it looked wrong); ?warp=1 brings the Charmcaster reshape back to test
+const warpStrength = (() => { const w = parseFloat(params.get('warp')); return isNaN(w) ? 0 : w; })();
 const OPT = {
   local: params.has('local'),
   cpu: params.has('cpu'),
@@ -118,6 +119,63 @@ function hairAt(x, y, W, H, mirror) {
 
 const body = new Body();
 const voice = new Voice();
+
+// ---------- calls with Leonardo and the Shredder (calls.js) ----------
+const cs = {
+  btn: $('callbtn'), sheet: $('callsheet'), key: $('cs-key'), model: $('cs-model'), close: $('cs-close'),
+  bar: $('callbar'), dot: $('cb-dot'), who: $('cb-who'), st: $('cb-st'), mute: $('cb-mute'), end: $('cb-end'),
+};
+const call = new Call({
+  // with the voice changer on they hear Karai's voice; otherwise a plain echo-cancelled mic
+  getMic: async () => {
+    if (voice.on && voice.outStream) return voice.outStream;
+    const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    m._ownedByCall = true;
+    return m;
+  },
+  onState: (s) => {
+    cs.bar.hidden = !s.active;
+    cs.btn.classList.toggle('live', s.active);
+    if (s.note) toast(s.note, 2200);
+    if (!s.active) return;
+    cs.who.textContent = s.who.name;
+    cs.bar.style.setProperty('--accent', s.who.accent);
+    let st = 'Calling…';
+    if (s.phase === 'live') {
+      const sec = Math.floor((performance.now() - s.started) / 1000);
+      st = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    }
+    cs.st.textContent = st;
+    cs.dot.className = 'dot' + (s.speaking ? ' talk' : s.listening ? ' you' : '');
+    cs.mute.classList.toggle('on', !!s.muted);
+  },
+});
+function openCalls() {
+  if (call.active) return;
+  cs.key.value = getKey();
+  cs.model.value = getModel();
+  cs.sheet.hidden = false;
+}
+function closeCalls() { cs.sheet.hidden = true; }
+function placeCall(who) {
+  setKey(cs.key.value);
+  setModel(cs.model.value);
+  if (!getKey()) { toast('Paste your OpenAI API key first', 2000); cs.key.focus(); return; }
+  closeCalls();
+  call.start(who).catch((err) => {
+    console.warn('[call]', err);
+    const m = String(err && err.message || err);
+    toast(/^key 401/.test(m) ? 'OpenAI rejected the key' : /Permission|NotAllowed/.test(m) ? 'Microphone blocked'
+      : /Failed to fetch|NetworkError/.test(m) ? 'Could not reach OpenAI' : 'Call failed: ' + m.slice(0, 80), 3200);
+  });
+}
+cs.btn.addEventListener('click', () => { if (call.active) call.hangup(); else openCalls(); });
+cs.close.addEventListener('click', closeCalls);
+cs.sheet.addEventListener('click', (e) => { if (e.target === cs.sheet) closeCalls(); });
+cs.sheet.querySelectorAll('.contact').forEach((b) => b.addEventListener('click', () => placeCall(b.dataset.who)));
+cs.end.addEventListener('click', () => call.hangup());
+cs.mute.addEventListener('click', () => call.setMuted(!call.muted));
+window.__call = call;
 // tiny scratch copy of the raw frame, to sample your real clothing colour for the drawn figure
 let figSampC = null, figSampX = null;
 function figSample(src, x, y, W, H, mirror) {
@@ -627,6 +685,7 @@ function takePhoto() {
 // keyboard (desktop): Space photo, R record, arrows background, H hide the UI, M mirror, C camera, F fullscreen
 document.addEventListener('keydown', (e) => {
   if (!state.running || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
   const k = e.key.toLowerCase();
   if (k === ' ' || k === 'enter') { e.preventDefault(); takePhoto(); }
   else if (k === 'r') { if (recording) stopRecording(); else startRecording(); }
@@ -654,13 +713,17 @@ document.addEventListener('keydown', (e) => {
   } else if (k === 'x') {
     state.spellOn = !state.spellOn;
     toast(state.spellOn ? 'Smoke bomb' : 'Smoke off', 900);
+  } else if (k === 'p') {
+    if (call.active) call.hangup(); else openCalls();
+  } else if (k === 'escape') {
+    closeCalls();
   } else if (k === 'v') {
     voice.toggle()
       .then((on) => toast(on ? 'Voice: Karai — use headphones 🎧' : 'Voice off', 1800))
       .catch(() => toast('Could not start voice (microphone blocked)', 1800));
   }
 });
-if (!TOUCH) ui.hint.textContent = 'Space photo · R record · ← → background · X smoke bomb · A armour · V voice · H hide UI · F fullscreen';
+if (!TOUCH) ui.hint.textContent = 'Space photo · R record · ← → background · X smoke bomb · A armour · V voice · P call · H hide UI · F fullscreen';
 // ?voice starts the voice changer on the first tap (phones have no keyboard; audio needs a gesture)
 if (new URLSearchParams(location.search).has('voice')) {
   const kick = () => { voice.start().then(() => toast('Voice: Karai — use headphones 🎧', 1800)).catch(() => {}); };

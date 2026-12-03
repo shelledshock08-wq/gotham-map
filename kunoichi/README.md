@@ -2,8 +2,8 @@
 
 A live camera lens that turns you into Karai (Teenage Mutant Ninja Turtles, 2012), the adult
 version. Unofficial fan project. It is built on the same pipeline as Charmcaster Lens
-(`../charmcaster`): your own body and clothes are cel-shaded and outlined with the same
-silhouette reshape, and your head is replaced by a vector cartoon head driven by face tracking.
+(`../charmcaster`): your own body and clothes are cel-shaded and outlined (no body reshape: `?warp=1`
+brings Charmcaster's back), and your head is replaced by a vector cartoon head driven by face tracking.
 
 Ships as a web app, a Windows installer (Electron) and an Android APK (WebView), all offline.
 
@@ -25,9 +25,13 @@ CI uploads every build to the release `kunoichi-latest`:
 - **Smoke bomb:** puff your cheeks out for a moment, or hold the **X** key.
 - **Blade trails:** swing a hand fast and a silver slash follows it.
 - **Voice:** **V** (use headphones). It is lower and cooler than Charmcaster's (`?vp=0.36`).
+- **Calls:** the phone button or **P**. Leonardo or the Shredder calls you, live, two-way voice:
+  you talk, they answer, and if you go quiet they keep the conversation going. It uses your own
+  OpenAI API key (stored only on the device) through OpenAI Realtime, which bills you per use. Wear headphones.
+  With the voice changer on, they hear Karai's voice.
 - **Backgrounds:** comic, night city, dojo, or off (← / → or swipe).
 
-Keys: Space photo · R record · ← → background · X smoke bomb · A armour · V voice · H hide UI ·
+Keys: Space photo · R record · ← → background · X smoke bomb · A armour · V voice · P call · H hide UI ·
 M mirror · C camera · F fullscreen · G drawn body (beta).
 
 URL parameters are the same as Charmcaster's (see `../charmcaster/HANDOFF.md`), plus `armor`

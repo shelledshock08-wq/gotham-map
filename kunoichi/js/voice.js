@@ -44,7 +44,7 @@ function createDelayTimeBuffer(ctx, activeTime, fadeTime, shiftUp) {
   return buffer;
 }
 
-class Jungle {
+export class Jungle {
   constructor(ctx) {
     this.context = ctx;
     this.input = ctx.createGain();
@@ -172,6 +172,10 @@ export class Voice {
     makeup.connect(dry); dry.connect(mixOut);
     makeup.connect(conv); conv.connect(wet); wet.connect(mixOut);
     mixOut.connect(limiter); limiter.connect(ctx.destination);
+    // the same processed voice as a stream, so a call (calls.js) hears Karai, not you
+    this.dest = ctx.createMediaStreamDestination();
+    limiter.connect(this.dest);
+    this.outStream = this.dest.stream;
 
     await ctx.resume();
     this.on = true;
@@ -180,7 +184,7 @@ export class Voice {
   stop() {
     if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
     if (this.ctx) this.ctx.close().catch(() => {});
-    this.ctx = null; this.stream = null; this.on = false;
+    this.ctx = null; this.stream = null; this.outStream = null; this.on = false;
   }
 
   _impulse(ctx, dur, decay) {
