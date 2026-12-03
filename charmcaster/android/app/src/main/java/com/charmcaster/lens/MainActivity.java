@@ -23,9 +23,10 @@ public class MainActivity extends Activity {
     private WebView web;
     // ?local makes the lens load the MediaPipe runtime + models bundled in the APK assets,
     // so it launches instantly and works fully offline (no CDN download on first run).
-    // &debug shows the perf line (fps + GPU/CPU delegate + ms) while we tune mobile speed.
+    // &debug shows the perf line; &cpu forces the CPU path (the phone's GPU delegate may be
+    // crashing the WebView renderer). Both are a temporary diagnostic while we tune mobile speed.
     private static final String URL =
-        "https://appassets.androidplatform.net/assets/charmcaster/index.html?local&debug";
+        "https://appassets.androidplatform.net/assets/charmcaster/index.html?local&cpu&debug";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

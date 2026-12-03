@@ -9,6 +9,24 @@ import { RIGID } from './canonical.js';
 import { Capture } from './capture.js';
 import { Voice } from './voice.js';
 
+// A WebView freezes silently on an uncaught error. Surface it on screen so a crash is readable
+// (and reportable) instead of a mystery freeze. Harmless when nothing goes wrong.
+(function installCrashOverlay() {
+  function show(msg) {
+    let el = document.getElementById('crash');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'crash';
+      el.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;max-height:50%;overflow:auto;'
+        + 'background:rgba(130,0,0,.93);color:#fff;font:12px/1.45 monospace;padding:10px;white-space:pre-wrap;';
+      (document.body || document.documentElement).appendChild(el);
+    }
+    el.textContent = 'ERROR: ' + msg;
+  }
+  window.addEventListener('error', (e) => show(`${e.message}\n${(e.error && e.error.stack) || `${e.filename}:${e.lineno}:${e.colno}`}`));
+  window.addEventListener('unhandledrejection', (e) => show(`promise: ${(e.reason && (e.reason.stack || e.reason.message)) || e.reason}`));
+})();
+
 const params = new URLSearchParams(location.search);
 const MOBILE = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent);
 // feminine body-reshape strength (waist in, hips out, shoulders in); ?warp=0 disables, 1 = default
